@@ -23,15 +23,16 @@ curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
 source ~/.bashrc
 nvm install 24
 nvm use 24
-sudo apt update -qq && apt install -y -qq bubblewrap
+sudo apt update -qq && sudo apt install -y -qq bubblewrap
 ```
 
 Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
 un pilote NVIDIA et un GPU avec BF16 natif. Vérifier la mémoire exigée par le profil.
-Depuis le dossier contenant l’archive décompressée, avec Pi déjà installé ou après la première ligne :
+Installer Pi et l’extension depuis le terminal de l’instance. Si Pi est déjà installé, passer à la commande `pi --version`.
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent
+npm config set allow-scripts=protobufjs --location=user
 pi --version
 pi install git:github.com/smartbiblia-solutions/pi-wsp
 pi
@@ -45,12 +46,12 @@ pi
 
 ## Première expérience
 
-1. Dans Pi, utiliser `/login` pour OpenAI Codex puis `/wsp-setup`. Cette commande récupère le commit
+1. Dans Pi, lancer `/wsp-setup` et confirmer. La commande vérifie la présence de Git, de npm et de `bwrap` (paquet `bubblewrap`). Si un prérequis manque, elle indique lequel et s’arrête. Elle récupère ensuite le commit
    `be98196fec246322dedb87738a337e7d5162dcd9` du harness et exécute son
    [installateur](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/install.sh)
-   dans un venv. Il peut aussi utiliser apt et npm global. Pour suivre l'installation
-   en direct, utiliser à la place `python3 pi-wsp/wsp.py setup` depuis le terminal.
-   **Si la commande `codex` est absente, l’installateur tente de l’installer via npm.**
+   dans un environnement Python isolé (`venv`). L’installateur utilise `pip` pour installer les bibliothèques Python, dont PyTorch et vLLM.
+   **Si la commande `codex` est absente, l’installateur tente de l’installer globalement via npm.**
+   Pour suivre la progression, voir [Suivre l’installation](#suivre-linstallation).
 2. Dans le terminal Linux de la même instance et sous le même utilisateur, vérifier la connexion
    avec `codex login status`. Si la CLI est déconnectée, exécuter `codex login --device-auth`
    et suivre les indications du navigateur. Si la commande `codex` reste introuvable, 
@@ -68,6 +69,18 @@ pi
    Un démarrage réussi ne garantit pas la réussite des étapes. Une seule expérience par GPU.
    Le contrôle local de configuration complète le sandbox du harness. Il ne limite pas
    les permissions générales de Pi sur la machine.
+
+## Suivre l’installation
+
+Depuis la version 0.4.1, la barre d’état de Pi affiche l’étape en cours de `/wsp-setup` et le temps écoulé depuis le lancement. Les téléchargements de PyTorch et de vLLM peuvent rester silencieux pendant plusieurs minutes. Le compteur indique la durée, sans mesurer la progression des transferts.
+
+Si l’étape affichée ne change pas, ouvrir un autre terminal sur la même instance et vérifier les processus en cours avant de relancer la commande.
+
+```bash
+pgrep -af 'wsp[.]py setup|bash install[.]sh|pip.*install|git fetch'
+```
+
+Si une installation est en cours, attendre sa fin. En cas d’échec, Pi affiche les dernières lignes de sortie. Si `bwrap` est introuvable, reprendre la commande d’installation de `bubblewrap` indiquée plus haut pour Debian ou Ubuntu. La présence de `bwrap` ne garantit pas que l’instance autorise les espaces de noms Linux nécessaires au sandbox de Codex. L’étape `/wsp-check` vérifie son fonctionnement réel.
 
 ## Choisir le modèle cible
 

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess as sp
 import sys
 import tomllib
@@ -32,6 +33,11 @@ def execute(*args, cwd=HOME):
 
 
 def setup():
+    print("WSP> Vérification des prérequis", flush=True)
+    for tool, package in [("git", "git"), ("npm", "npm"), ("bwrap", "bubblewrap")]:
+        if not shutil.which(tool):
+            raise ValueError(f"{tool} introuvable. Installer {package} sur cette instance puis relancer /wsp-setup.")
+    print("WSP> Récupération et vérification de WSP-Harness", flush=True)
     if not SRC.exists():
         execute("git", "init", "harness")
     if not (SRC / "pipeline.py").exists():
@@ -40,8 +46,10 @@ def setup():
     if sp.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip() != REV:
         raise ValueError("Révision inattendue dans " + str(SRC))
     execute("git", "diff", "--exit-code", "HEAD", cwd=SRC)
+    print("WSP> Environnement Python isolé", flush=True)
     if not (BIN / "python").exists():
         venv.create(HOME / "venv", with_pip=True)
+    print("WSP> Installation Python (PyTorch, vLLM…) et vérification de Codex CLI", flush=True)
     execute("bash", "install.sh", cwd=SRC)
     print("Dans un terminal, exécuter codex login --device-auth")
 

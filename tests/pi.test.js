@@ -87,3 +87,17 @@ tasks_test = ""`);
   assert.match(readFileSync(join(home,"tasks/dc/protocole.md"),"utf8"),/Qwen3.5-0.8B/);
   assert.equal(existsSync(join(home,"default-model")),false);
 });
+
+import { install } from "../index.js";
+test("setup affiche les étapes et efface le statut en cas d’erreur", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-setup-"));
+  t.after(() => rmSync(dir, {recursive:true,force:true}));
+  const file = join(dir,"setup.py");
+  writeFileSync(file, 'print("WSP> Test")\nraise SystemExit("test erreur")');
+  const events = [];
+  const result = await install({ui:{setStatus:(_, msg)=>events.push(msg)}},file);
+  assert.ok(events.some(msg => msg?.includes("Test")));
+  assert.equal(events.at(-1),undefined);
+  assert.equal(result.code,1);
+  assert.match(result.stdout,/test erreur/);
+});
