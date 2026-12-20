@@ -1,4 +1,4 @@
-# pi-wsp 0.4.0
+# pi-wsp
 
 **pi-wsp est une extension en français pour [Pi](https://github.com/earendil-works/pi) qui implémente [wsp-harness](https://github.com/jpacifico/wsp-harness) pour concevoir, lancer et suivre des expériences de Weight-Space Programming (WSP) dans l'environnement PI.**
 
