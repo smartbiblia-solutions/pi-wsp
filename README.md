@@ -24,13 +24,15 @@ Depuis le dossier contenant l’archive décompressée, avec Pi déjà installé
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent
-pi install "$PWD/pi-wsp"
+pi install git:github.com/smartbiblia-solutions/pi-wsp"
 pi
 ```
 
-Après publication dans un dépôt dédié dont package.json est à la racine,
-la deuxième ligne peut devenir `pi install git:github.com/COMPTE/pi-wsp`.
-Pour un test sans installation permanente, utiliser `pi -e "$PWD/pi-wsp/index.js"`.
+## LLM
+
+- **Concevoir un protocole avec `/wsp-design`** demande un modèle connecté dans Pi. Pour utiliser OpenAI Codex, tapez `/login` dans Pi et choisissez ce fournisseur. Si un modèle est déjà connecté, vous pouvez le garder.
+- **Exécuter le chercheur WSP** avec les profils fournis demande une session Codex CLI sur la machine GPU (le harness lance lui-même la commande `codex`). Voir ci-dessous pour la connexion à OpenAI Codex.
+
 
 ## Première expérience
 
@@ -39,8 +41,11 @@ Pour un test sans installation permanente, utiliser `pi -e "$PWD/pi-wsp/index.js
    [installateur](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/install.sh)
    dans un venv. Il peut aussi utiliser apt et npm global. Pour suivre l'installation
    en direct, utiliser à la place `python3 pi-wsp/wsp.py setup` depuis le terminal.
-2. Sur cette même instance, dans un autre terminal, exécuter `codex login --device-auth`.
-   L’authentification Pi ne remplace pas celle de la CLI.
+   **Si la commande `codex` est absente, l’installateur tente de l’installer via npm.**
+2. Dans le terminal Linux de la même instance et sous le même utilisateur, vérifier la connexion
+   avec `codex login status`. Si la CLI est déconnectée, exécuter `codex login --device-auth`
+   et suivre les indications du navigateur. Si la commande `codex` reste introuvable, 
+   installer la version prévue par le harness avec `npm install -g @openai/codex@0.173.0`, puis reprendre cette étape.
 3. Dans Pi, lancer `/wsp-doctor`, puis `/wsp-init fr` (DeepSeek 1.5B) ou
    `/wsp-init math` (Qwen 0.8B). Relire le TOML indiqué, notamment le modèle Codex
    disponible sur son compte, les budgets et les chemins. Les références optionnelles
