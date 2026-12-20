@@ -32,6 +32,7 @@ Depuis le dossier contenant l’archive décompressée, avec Pi déjà installé
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent
+pi --version
 pi install git:github.com/smartbiblia-solutions/pi-wsp
 pi
 ```
