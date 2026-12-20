@@ -43,10 +43,9 @@ pi
 - **Concevoir un protocole avec `/wsp-design`** demande un modèle connecté dans Pi. Pour utiliser OpenAI Codex, tapez `/login` dans Pi et choisissez ce fournisseur. Si un modèle est déjà connecté, vous pouvez le garder.
 - **Exécuter le chercheur WSP** avec les profils fournis demande une session Codex CLI sur la machine GPU (le harness lance lui-même la commande `codex`). Voir ci-dessous pour la connexion à OpenAI Codex.
 
+## Initialisation 
 
-## Première expérience
-
-1. Dans Pi, lancer `/wsp-setup` et confirmer. La commande vérifie la présence de Git, de npm et de `bwrap` (paquet `bubblewrap`). Si un prérequis manque, elle indique lequel et s’arrête. Elle récupère ensuite le commit
+1. Dans Pi, lancer `/wsp-setup` et confirmer. Si un prérequis manque, la commande indique lequel et s’arrête. Elle récupère ensuite le commit
    `be98196fec246322dedb87738a337e7d5162dcd9` du harness et exécute son
    [installateur](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/install.sh)
    dans un environnement Python isolé (`venv`). L’installateur utilise `pip` pour installer les bibliothèques Python, dont PyTorch et vLLM.
@@ -56,15 +55,19 @@ pi
    avec `codex login status`. Si la CLI est déconnectée, exécuter `codex login --device-auth`
    et suivre les indications du navigateur. Si la commande `codex` reste introuvable, 
    installer la version prévue par le harness avec `npm install -g @openai/codex@0.173.0`, puis reprendre cette étape.
-3. Dans Pi, lancer `/wsp-doctor`, puis `/wsp-init fr` (DeepSeek 1.5B) ou
+3. Dans Pi, lancer `/wsp-doctor` pour vérifier la compatibilité du GPU aux poids en BF16 (T4 insuffisant par exemple)
+
+## Première expérience : rejouer les use cases de WSP-Harness
+
+1. Dans Pi, lancer `/wsp-init fr` (DeepSeek 1.5B) ou
    `/wsp-init math` (Qwen 0.8B). Relire le TOML indiqué, notamment le modèle Codex
    disponible sur son compte, les budgets et les chemins. Les références optionnelles
    de Qwen à d’autres expériences exigent leurs fichiers si on exécute eval-refs séparément.
-4. Lancer `/wsp-prepare`, puis consulter `/wsp-status` et `/wsp-log` jusqu’à la fin de smoke.
+2. Lancer `/wsp-prepare`, puis consulter `/wsp-status` et `/wsp-log` jusqu’à la fin de smoke.
    Avec fr, `/wsp-probe` permet une mesure préliminaire. Attendre sa fin.
-5. Exécuter `/wsp-check` pour tester une vraie session Codex. En cas d’échec
+3. Exécuter `/wsp-check` pour tester une vraie session Codex. En cas d’échec
    des espaces de noms Linux, vérifier le type d’instance. Préserver workspace-write.
-6. Lancer `/wsp-run` puis suivre avec `/wsp-status` et `/wsp-log`.
+4. Lancer `/wsp-run` puis suivre avec `/wsp-status` et `/wsp-log`.
    Le pipeline tourne en arrière-plan et saute les étapes déjà réussies lors d'une reprise.
    Un démarrage réussi ne garantit pas la réussite des étapes. Une seule expérience par GPU.
    Le contrôle local de configuration complète le sandbox du harness. Il ne limite pas
@@ -72,7 +75,7 @@ pi
 
 ## Suivre l’installation
 
-Depuis la version 0.4.1, la barre d’état de Pi affiche l’étape en cours de `/wsp-setup` et le temps écoulé depuis le lancement. Les téléchargements de PyTorch et de vLLM peuvent rester silencieux pendant plusieurs minutes. Le compteur indique la durée, sans mesurer la progression des transferts.
+La barre d’état de Pi affiche l’étape en cours de `/wsp-setup` et le temps écoulé depuis le lancement. Les téléchargements de PyTorch et de vLLM peuvent rester silencieux pendant plusieurs minutes. Le compteur indique la durée, sans mesurer la progression des transferts.
 
 Si l’étape affichée ne change pas, ouvrir un autre terminal sur la même instance et vérifier les processus en cours avant de relancer la commande.
 
