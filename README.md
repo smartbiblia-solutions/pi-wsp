@@ -19,7 +19,11 @@ La commande `/wsp` affiche les commandes disponibles dans Pi.
 ## Installation sur l’instance
 
 ```bash
-apt upgrade -qq && apt update -qq && apt install -y -qq nodejs npm bubblewrap
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+source ~/.bashrc
+nvm install 24
+nvm use 24
+sudo apt update -qq && apt install -y -qq bubblewrap
 ```
 
 Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
