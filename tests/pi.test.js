@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import register from "../index.js";
+
+test("Pi valide le profil et respecte une annulation", async () => {
+  const commands = {}, calls = [];
+  register({
+    registerCommand: (key, c) => commands[key] = c.handler,
+    exec: async (exe, args) => { calls.push([exe, ...args.slice(1)]); return {code:0}; },
+  });
+  const ctx = {hasUI:true, ui:{notify(){}, confirm:async () => false}};
+  await commands["wsp-run"]("",ctx);
+  await commands["wsp-init"]("../fr",ctx);
+  await commands["wsp-init"]("math",ctx);
+  assert.deepEqual(calls, [["python3","init","math"]]);
+});
+
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("design valide avant activation, refuse les collisions et accepte une annulation", async t => {
+  const home = mkdtempSync(join(tmpdir(), "pi-design-"));
+  const previous = process.env.PI_WSP_HOME;
+  process.env.PI_WSP_HOME = home;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PI_WSP_HOME;
+    else process.env.PI_WSP_HOME = previous;
+    rmSync(home, {recursive:true,force:true});
+  });
+  const src = join(home,"harness");
+  for (const dir of ["configs","harness"]) mkdirSync(join(src,dir), {recursive:true});
+  writeFileSync(join(src,"harness/_checks.py"),"def validate_item(row): assert row['checks']");
+  writeFileSync(join(src,"configs/deepseek15_fr.toml"),`[paths]
+root = ""
+backup_dir = ""
+runs_folder = ""
+[models]
+target = "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B"
+export_name = ""
+[astra]
+criterion = ""
+forbidden_paths = []
+[harness]
+budget_edit = 10
+practice = ""
+practice_builder = ""
+[eval]
+tasks_test = ""`);
+  const generic = readFileSync(join(src,"configs/deepseek15_fr.toml"),"utf8");
+  writeFileSync(join(src,"configs/qwen35_math.toml"),generic
+    .replace("deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B","Qwen/Qwen3.5-0.8B")
+    .replace("[harness]", "[harness]\nchat_template_kwargs = { enable_thinking = true }")
+    .replace("[eval]", "[eval]\nmath_sets = ['math500']"));
+  let design;
+  register({registerCommand: (key,c) => {if(key === "wsp-design") design = c.handler;}});
+  let confirm = false, duplicate = false;
+  const messages = [];
+  const ctx = {hasUI:true,model:{id:"mock"},ui:{
+    confirm:async()=>confirm,notify:(msg)=>messages.push(msg)
+  }, modelRegistry:{complete:async (_,context)=>{
+    const text = context.messages[0].content;
+    const plan = {criterion:"Extraire",metric:"90 %",controls:"Contrôle",practice:1,test:1,budget:25};
+    const prompt = duplicate || text.includes('"split":"practice"') ? "A" : "B";
+    const item = {prompt,category:"cote",lang:"fr",checks:[{type:"one_of",values:["A"]}]};
+    return {stopReason:"stop",content:[{type:"text",text:JSON.stringify(text.includes("offset")?{items:[item]}:plan)}]};
+  }}};
+  const run = () => design("cotes Extraire les cotes",ctx);
+  await run();
+  assert.equal(existsSync(join(home,"active")), false);
+  confirm = true;
+  duplicate = true;
+  await run();
+  assert.equal(existsSync(join(home,"tasks/cotes")), false);
+  duplicate = false;
+  await run();
+  assert.ok(existsSync(join(home,"tasks/cotes/protocole.md")),messages.join("\n"));
+  assert.equal(readFileSync(join(home,"active"),"utf8"),"cotes");
+  assert.match(readFileSync(join(home,"tasks/cotes/config.toml"),"utf8"),/budget_edit = 25/);
+  await run();
+  assert.match(messages.at(-1),/nouveau nom/);
+  await design("dc --model qwen Extraire la cote",ctx);
+  const config = readFileSync(join(home,"tasks/dc/config.toml"),"utf8");
+  assert.match(config,/Qwen3.5-0.8B/);
+  assert.match(config,/enable_thinking = true/);
+  assert.doesNotMatch(config,/math500|DeepSeek/);
+  assert.match(readFileSync(join(home,"tasks/dc/protocole.md"),"utf8"),/Qwen3.5-0.8B/);
+  assert.equal(existsSync(join(home,"default-model")),false);
+});

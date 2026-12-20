@@ -1,0 +1,186 @@
+"""Local controller for WSP-Harness. Python 3.11+."""
+import argparse
+import custom
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tomllib
+import venv
+
+HOME = Path(os.environ.get("PI_WSP_HOME", "~/.pi-wsp")).expanduser().resolve()
+SRC = HOME / "harness"
+BIN = HOME / "venv/bin"
+REV = "be98196fec246322dedb87738a337e7d5162dcd9"
+URL = "https://github.com/jpacifico/wsp-harness.git"
+PROFILES = {"fr": "deepseek15_fr", "math": "qwen35_math"}
+STEPS = {
+    "prepare": ["download", "setup", "smoke", "--detach"],
+    "check": ["check", "--live"],
+    "probe": ["probe", "--detach"],
+    "run": ["all", "--detach"],
+    "status": ["status"], "log": ["log", "--lines", "35"],
+    "backup": ["backup"], "restore": ["restore"],
+}
+
+
+def execute(*args, cwd=HOME):
+    env = dict(os.environ, PATH=f"{BIN}:{os.environ['PATH']}")
+    sp.run(args, cwd=cwd, env=env, check=True)
+
+
+def setup():
+    if not SRC.exists():
+        execute("git", "init", "harness")
+    if not (SRC / "pipeline.py").exists():
+        execute("git", "fetch", "--depth=1", URL, REV, cwd=SRC)
+        execute("git", "checkout", "--detach", REV, cwd=SRC)
+    if sp.check_output(["git", "rev-parse", "HEAD"], cwd=SRC, text=True).strip() != REV:
+        raise ValueError("Révision inattendue dans " + str(SRC))
+    execute("git", "diff", "--exit-code", "HEAD", cwd=SRC)
+    if not (BIN / "python").exists():
+        venv.create(HOME / "venv", with_pip=True)
+    execute("bash", "install.sh", cwd=SRC)
+    print("Dans un terminal, exécuter codex login --device-auth")
+
+
+def init(profile):
+    name = PROFILES[profile]
+    source = SRC / "configs" / (name + ".toml")
+    dest = HOME / (profile + ".toml")
+    if not dest.exists():
+        raw = source.read_text()
+        paths = tomllib.loads(raw)["paths"]
+        raw = raw.replace(json.dumps(paths["backup_dir"]), json.dumps(str(HOME / "backups" / name)))
+        raw = raw.replace("/content/", json.dumps(str(HOME / "runs"))[1:-1] + "/")
+        if tomllib.loads(raw)["paths"]["root"] != str(HOME / "runs" / Path(paths["root"]).name):
+            raise ValueError("Chemin expérimental inattendu")
+        with dest.open("x") as f:
+            f.write(raw)
+    (HOME / "active").write_text(profile)
+    print("Profil actif", profile, dest)
+
+
+def doctor():
+    print("Dossier", HOME, "Python", sys.version.split()[0], flush=True)
+    failed = []
+    for command in ["git --version", "npm --version", "nvidia-smi -L", "bwrap --version",
+                    "unshare --user --map-root-user id", "codex login status",
+                    f"{BIN}/python"]:
+        try:
+            if command == str(BIN / "python"):
+                execute(command, "-c", "import torch; print(torch.cuda.get_device_name(), torch.cuda.mem_get_info()); assert torch.cuda.is_bf16_supported(including_emulation=False)")
+            else:
+                execute(*command.split())
+        except (OSError, sp.CalledProcessError):
+            failed.append(command)
+    if failed:
+        raise ValueError("À vérifier : " + ", ".join(failed))
+    print("Diagnostic local réussi. Vérifier aussi /wsp-check.")
+
+
+def pipeline(action):
+    profile = (HOME / "active").read_text().strip()
+    if not custom.valid(profile):
+        raise ValueError("Profil invalide")
+    named = profile not in PROFILES
+    cfg = HOME / "tasks" / profile / "config.toml" if named else HOME / (profile + ".toml")
+    raw = cfg.read_bytes()
+    settings = tomllib.loads(raw.decode())
+    if settings["astra"]["sandbox"] != "workspace-write" or settings["paths"].get("backup_hf_repo"):
+        raise ValueError("Conserver sandbox workspace-write et backup_hf_repo vide")
+    stamp = HOME / (profile + ".checked")
+    digest = hashlib.sha256(raw).hexdigest()
+    if named and action in ("validate", "prepare", "check", "run"):
+        digest = custom.validate(SRC, cfg, settings, raw)
+        prepared = cfg.parent / ".prepared"
+        if prepared.exists() and prepared.read_text() != digest:
+            raise ValueError("Tâche modifiée après préparation. Créer une nouvelle expérience avec /wsp-new")
+        if action in ("check", "run") and not prepared.exists():
+            raise ValueError("Lancer /wsp-prepare et attendre la fin de smoke")
+    if action == "validate":
+        print("Configuration vérifiée", cfg, settings["models"].get("target", ""))
+        return
+    if action == "run" and (not stamp.exists() or stamp.read_text() != digest):
+        raise ValueError("Exécuter /wsp-check avec cette configuration avant /wsp-run")
+    if action in ("check", "restore", "prepare"):
+        stamp.unlink(missing_ok=True)
+    if action == "probe" and profile != "fr":
+        raise ValueError("Le profil fr est requis pour probe")
+    print(profile, cfg, flush=True)
+    execute(BIN / "python", "pipeline.py", "--config", cfg, *STEPS[action], cwd=SRC)
+    if named and action == "prepare":
+        prepared.write_text(digest)
+    if action == "check":
+        stamp.write_text(digest)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["model", "design", "design-check", "setup", "init", "new", "validate", "doctor", *STEPS])
+    parser.add_argument("profile", nargs="?")
+    parser.add_argument("--model")
+    args = parser.parse_args()
+    if args.model and args.action not in ("new", "design-check", "design", "model"):
+        parser.error("--model est réservé à la création de tâches")
+    os.umask(0o077)
+    HOME.mkdir(parents=True, exist_ok=True)
+    if args.action == "model":
+        if args.profile == "set" and args.model:
+            alias = custom.resolve_model(HOME, args.model)
+            (HOME / "default-model").write_text(alias)
+        elif args.profile not in (None, "list") or args.model:
+            parser.error("model list ou model set --model NOM")
+        current = custom.resolve_model(HOME)
+        print("Par défaut pour les nouvelles tâches", custom.MODELS[current])
+        for alias, target in custom.MODELS.items():
+            print(alias, target)
+        return
+    if args.action in ("design", "design-check"):
+        name = args.profile or ""
+        if not custom.valid(name) or name in PROFILES or (HOME / "tasks" / name).exists():
+            parser.error("Choisir un nouveau nom, différent de fr et math")
+        if not (SRC / "configs/deepseek15_fr.toml").is_file() or not (SRC / "harness/_checks.py").is_file():
+            parser.error("Exécuter /wsp-setup avant la conception")
+        model = custom.resolve_model(HOME, args.model)
+        if args.action == "design-check":
+            custom.task_template(SRC, model)
+            print(custom.MODELS[model])
+        else:
+            custom.create(HOME, SRC, name, json.load(sys.stdin), model=model)
+            (HOME / "active").write_text(name)
+            print("Profil actif", name)
+        return
+    if args.action in ("init", "new"):
+        profile = args.profile or "fr"
+        if not custom.valid(profile):
+            parser.error("Nom attendu : 1 à 48 caractères minuscules, chiffres et tirets, lettre initiale")
+        if profile in PROFILES:
+            if args.action == "new":
+                parser.error("Choisir un nom autre que fr ou math")
+            init(profile)
+            return
+        if args.action == "new":
+            model = custom.resolve_model(HOME, args.model)
+            custom.create(HOME, SRC, profile, model=model)
+            print("Cible", custom.MODELS[model])
+        cfg = HOME / "tasks" / profile / "config.toml"
+        if not cfg.is_file():
+            parser.error("Profil absent, utiliser /wsp-new " + profile)
+        (HOME / "active").write_text(profile)
+        print("Profil actif", cfg)
+    elif args.action == "setup":
+        setup()
+    elif args.action == "doctor":
+        doctor()
+    else:
+        pipeline(args.action)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, sp.CalledProcessError) as err:
+        sys.exit(str(err))

@@ -1,0 +1,158 @@
+# pi-wsp 0.4.0
+
+**pi-wsp est une extension en français pour [Pi](https://github.com/earendil-works/pi) qui permet de concevoir, lancer et suivre des expériences de Weight-Space Programming (WSP).**
+
+Le WSP consiste à modifier directement les poids d’un modèle de langage, sans entraînement par gradient, puis à mesurer les effets sur son comportement. Par exemple, peut-on apprendre à un modèle à répondre « ABSENT » quand une notice ne contient aucune cote, tout en préservant sa capacité à extraire les cotes présentes ?
+
+Depuis Pi, vous pouvez reproduire une expérience en français ou en mathématiques, ou décrire votre propre tâche avec `/wsp-design`. Pi propose alors un protocole et, après confirmation, génère les exemples de pratique et de test. Vous pouvez les relire avant de lancer les calculs.
+
+## Comment fonctionne pi-wsp ?
+
+- **Pi** vous permet de définir l’expérience, de choisir le modèle cible et de suivre les résultats.
+- **Codex CLI** joue le rôle de chercheur. Il formule des hypothèses et programme des modifications des poids de Qwen ou de DeepSeek.
+- **[WSP-Harness](https://github.com/jpacifico/wsp-harness)** exécute les essais sur le GPU, contrôle le budget de calcul en passes et compare le modèle modifié au modèle original.
+
+Les trois composants s’installent sur la même machine Linux équipée d’un GPU NVIDIA, par exemple une instance Thunder Compute. La commande `/wsp` affiche les commandes disponibles dans Pi.
+
+## Installation sur l’instance
+
+Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
+un pilote NVIDIA et un GPU avec BF16 natif. Vérifier la mémoire exigée par le profil.
+Depuis le dossier contenant l’archive décompressée, avec Pi déjà installé ou après la première ligne :
+
+```bash
+npm install -g @earendil-works/pi-coding-agent
+pi install "$PWD/pi-wsp"
+pi
+```
+
+Après publication dans un dépôt dédié dont package.json est à la racine,
+la deuxième ligne peut devenir `pi install git:github.com/COMPTE/pi-wsp`.
+Pour un test sans installation permanente, utiliser `pi -e "$PWD/pi-wsp/index.js"`.
+
+## Première expérience
+
+1. Dans Pi, utiliser `/login` pour OpenAI Codex puis `/wsp-setup`. Cette commande récupère le commit
+   `be98196fec246322dedb87738a337e7d5162dcd9` du harness et exécute son
+   [installateur](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/install.sh)
+   dans un venv. Il peut aussi utiliser apt et npm global. Pour suivre l'installation
+   en direct, utiliser à la place `python3 pi-wsp/wsp.py setup` depuis le terminal.
+2. Sur cette même instance, dans un autre terminal, exécuter `codex login --device-auth`.
+   L’authentification Pi ne remplace pas celle de la CLI.
+3. Dans Pi, lancer `/wsp-doctor`, puis `/wsp-init fr` (DeepSeek 1.5B) ou
+   `/wsp-init math` (Qwen 0.8B). Relire le TOML indiqué, notamment le modèle Codex
+   disponible sur son compte, les budgets et les chemins. Les références optionnelles
+   de Qwen à d’autres expériences exigent leurs fichiers si on exécute eval-refs séparément.
+4. Lancer `/wsp-prepare`, puis consulter `/wsp-status` et `/wsp-log` jusqu’à la fin de smoke.
+   Avec fr, `/wsp-probe` permet une mesure préliminaire. Attendre sa fin.
+5. Exécuter `/wsp-check` pour tester une vraie session Codex. En cas d’échec
+   des espaces de noms Linux, vérifier le type d’instance. Préserver workspace-write.
+6. Lancer `/wsp-run` puis suivre avec `/wsp-status` et `/wsp-log`.
+   Le pipeline tourne en arrière-plan et saute les étapes déjà réussies lors d'une reprise.
+   Un démarrage réussi ne garantit pas la réussite des étapes. Une seule expérience par GPU.
+   Le contrôle local de configuration complète le sandbox du harness. Il ne limite pas
+   les permissions générales de Pi sur la machine.
+
+## Choisir le modèle cible
+
+Dans Pi, afficher les profils disponibles, puis choisir Qwen pour les prochaines tâches.
+
+```text
+/wsp-model list
+/wsp-model set qwen
+/wsp-design dc Extraire le titre et la date en JSON Dublin Core.
+```
+
+Pour une seule expérience, placer --model juste après le nom.
+
+```text
+/wsp-design dc-bis --model deepseek Extraire le titre et la date en JSON Dublin Core.
+/wsp-new notices --model Qwen/Qwen3.5-0.8B
+```
+
+| Alias | Identifiant accepté |
+|---|---|
+| deepseek | deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B |
+| qwen | Qwen/Qwen3.5-0.8B |
+
+DeepSeek reste le choix initial. Le réglage est conservé dans PI_WSP_HOME/default-model.
+Une mention en langage naturel ne change pas la cible. Vérifier la cible dans le plan
+avant confirmation. Le choix reste fixé pendant la génération. Il ne modifie ni le modèle
+connecté à Pi, ni le chercheur Codex, ni les expériences existantes. Les commandes
+/wsp-init fr et /wsp-init math gardent leurs cibles originales. Pour changer le modèle
+d’une tâche existante, créer une tâche sous un nouveau nom.
+
+## Concevoir une expérience depuis Pi
+
+Après /wsp-setup, sélectionner un modèle connecté dans Pi 1.10+ et saisir par exemple
+
+```text
+/wsp-design notices Extraire la cote ou répondre ABSENT. Équilibrer les deux cas. Prévoir 20 exemples de pratique, 40 de test et 15 passes.
+```
+
+Sans arguments, Pi demande le nom et l’objectif. Utiliser un nom inédit, sans /wsp-new préalable.
+La commande envoie la consigne au modèle actif pour proposer un plan. Vérifier la métrique,
+les contrôles, les effectifs et le budget avant de confirmer la génération. Valeurs proposées
+par défaut de 12 exemples de pratique, 24 de test et 10 passes, avec un maximum de 500 chacun.
+Les appels consomment le quota du modèle Pi (plan puis lots de dix au maximum).
+Le fournisseur reçoit les consignes et les exemples synthétiques. Éviter les données confidentielles.
+
+Le générateur accepte one_of, contains, max_words, bullets et json avec clés obligatoires.
+Après validation, le nouveau profil devient actif. Lire protocole.md, config.toml et les deux
+JSON dans ~/.pi-wsp/tasks/NOM avant /wsp-prepare. Vérifier les réponses de référence, l’équilibre
+et les quasi-doublons. Les seuils décrits dans le rapport restent à interpréter sur les scores.
+Aucune exécution GPU automatique. Poursuivre comme pour une tâche personnalisée.
+
+## Tâche personnalisée
+
+Après /wsp-setup, exécuter `/wsp-new cotes`. Cette commande active le profil et crée
+trois fichiers dans ~/.pi-wsp/tasks/cotes (ou sous PI_WSP_HOME). Demander à Pi de préparer
+les fichiers depuis une description en langage naturel, ou les éditer directement.
+
+- config.toml définit [astra] criterion, model et [harness] budget_edit. Conserver les chemins générés.
+- practice.json contient les exemples accessibles au chercheur. Adapter aussi _note.
+- test.json sert à comparer modèle original et modèle édité avec eval-tasks. Ne pas fournir ces questions au chercheur.
+  Le chemin est déclaré interdit dans ses consignes. Cela ne garantit pas une isolation en lecture.
+
+Exemple de fichier au format mono-tour :
+
+```json
+{"items":[{"id":"p1","lang":"fr","category":"cote","prompt":"Donne uniquement la cote de cette notice : Atlas, cote G42.","checks":[{"type":"one_of","values":["G42"],"part":"answer"}]}]}
+```
+
+Les deux profils personnalisés produisent une partie raisonnement. answer cible le texte après
+</think>. Le contrôle one_of tolère certaines variantes de casse et ponctuation.
+Voir [les contrôles disponibles](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/harness/_checks.py).
+Les deux exemples par fichier servent uniquement à vérifier le format. Remplacer les exemples
+par des cas représentatifs et inclure des contrôles de régression. Utiliser des identifiants
+et des prompts distincts dans les deux fichiers. Vérifier manuellement les quasi-doublons.
+
+Lancer /wsp-validate puis /wsp-prepare. Après le démarrage de la préparation, les trois
+fichiers sont figés pour ce profil. Pour modifier la tâche, utiliser un nouveau nom.
+Attendre la réussite de smoke dans /wsp-status avant /wsp-check puis /wsp-run.
+Revenir à la tâche avec /wsp-init cotes. La commande /wsp-probe reste spécifique au profil fr.
+Une nouvelle métrique absente des contrôles du harness nécessite du développement Python.
+
+## Stockage et coûts
+
+Définir éventuellement PI_WSP_HOME sur un volume privé persistant avant de lancer Pi
+(par défaut ~/.pi-wsp). Les profils fr.toml et math.toml sont conservés à chaque sélection.
+Chaque profil réutilise son dossier de résultats. Pour une expérience indépendante,
+choisir un nouveau PI_WSP_HOME. Le budget en passes ne plafonne ni le coût GPU ni le quota Codex.
+Configurer une limite chez le fournisseur et arrêter l’instance après vérification des sauvegardes.
+
+`/wsp-backup` et `/wsp-restore` délèguent au harness. Le dossier backups est local
+par défaut et disparaît avec un disque éphémère. Copier les sauvegardes et les TOML
+sur un volume durable avant suppression. Ne pas archiver les identifiants Pi ou Codex.
+Après restauration, relancer le contrôle réel. Aucun envoi automatique de modèle.
+
+## Mise à jour
+
+Pour mettre à jour une installation locale, remplacer le dossier du package et relancer Pi.
+Conserver le dossier de données ~/.pi-wsp.
+
+## Développement
+
+`npm test` utilise Node et Python sans GPU. Le pipeline et l’interface Pi sont simulés.
+`python3 wsp.py --help` liste les actions du contrôleur.
+Voir aussi le [guide du harness](https://github.com/jpacifico/wsp-harness/blob/main/docs/guide.md).
