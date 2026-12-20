@@ -18,13 +18,17 @@ La commande `/wsp` affiche les commandes disponibles dans Pi.
 
 ## Installation sur l’instance
 
+```bash
+apt upgrade -qq && apt update -qq && apt install -y -qq nodejs npm bubblewrap
+```
+
 Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
 un pilote NVIDIA et un GPU avec BF16 natif. Vérifier la mémoire exigée par le profil.
 Depuis le dossier contenant l’archive décompressée, avec Pi déjà installé ou après la première ligne :
 
 ```bash
 npm install -g @earendil-works/pi-coding-agent
-pi install git:github.com/smartbiblia-solutions/pi-wsp"
+pi install git:github.com/smartbiblia-solutions/pi-wsp
 pi
 ```
 
