@@ -1,8 +1,8 @@
 # pi-wsp 0.4.0
 
-**pi-wsp est une extension en français pour [Pi](https://github.com/earendil-works/pi) qui permet de concevoir, lancer et suivre des expériences de Weight-Space Programming (WSP).**
+**pi-wsp est une extension en français pour [Pi](https://github.com/earendil-works/pi) qui implémente [wsp-harness](https://github.com/jpacifico/wsp-harness) pour concevoir, lancer et suivre des expériences de Weight-Space Programming (WSP) dans l'environnement PI.**
 
-Le WSP consiste à modifier directement les poids d’un modèle de langage, sans entraînement par gradient, puis à mesurer les effets sur son comportement. Par exemple, peut-on apprendre à un modèle à répondre « ABSENT » quand une notice ne contient aucune cote, tout en préservant sa capacité à extraire les cotes présentes ?
+Le WSP consiste à modifier directement les poids d’un modèle de langage, sans entraînement par gradient, puis à mesurer les effets sur son comportement.
 
 Depuis Pi, vous pouvez reproduire une expérience en français ou en mathématiques, ou décrire votre propre tâche avec `/wsp-design`. Pi propose alors un protocole et, après confirmation, génère les exemples de pratique et de test. Vous pouvez les relire avant de lancer les calculs.
 
@@ -12,7 +12,9 @@ Depuis Pi, vous pouvez reproduire une expérience en français ou en mathématiq
 - **Codex CLI** joue le rôle de chercheur. Il formule des hypothèses et programme des modifications des poids de Qwen ou de DeepSeek.
 - **[WSP-Harness](https://github.com/jpacifico/wsp-harness)** exécute les essais sur le GPU, contrôle le budget de calcul en passes et compare le modèle modifié au modèle original.
 
-Les trois composants s’installent sur la même machine Linux équipée d’un GPU NVIDIA, par exemple une instance Thunder Compute. La commande `/wsp` affiche les commandes disponibles dans Pi.
+Les trois composants s’installent sur une machine Linux équipée d’un GPU NVIDIA. 
+
+La commande `/wsp` affiche les commandes disponibles dans Pi.
 
 ## Installation sur l’instance
 
