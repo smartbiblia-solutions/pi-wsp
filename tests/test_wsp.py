@@ -139,6 +139,45 @@ class Controller(unittest.TestCase):
         (logs / "detached_20261221_110000.out").write_text("✅ download: ok\n❌ smoke: CUDA out of memory\n")
         self.cli("finished", ok=False)
         self.assertIn("CUDA out of memory", self.last_error)
+        self.assertNotIn("/wsp-archive", self.last_error)
+        (logs / "detached_20261221_113000.out").write_text(
+            "WARNING Codex stopped with code 1\n❌ edit: Astra did not write reports/edit_report.json\n")
+        self.cli("finished", ok=False)
+        self.assertIn("/wsp-archive", self.last_error)
+        (logs / "detached_20261221_120000.out").write_text(
+            "❌ edit: A previous edit session is still in place. Run the `archive` step to start again.\n")
+        self.cli("finished", ok=False)
+        self.assertIn("/wsp-archive", self.last_error)
+
+    def test_archive(self):
+        self.assertEqual(self.cli("archive").split()[-1], "archive")
+
+    def test_codex_prerequisite(self):
+        # Codex is installed and logged in by the user: setup stops before install.sh (apt-get, npm -g) without it
+        bin_dir = self.root / "fakebin"
+        bin_dir.mkdir()
+
+        def tool(name, body):
+            (bin_dir / name).write_text("#!/bin/sh\n" + body + "\n")
+            (bin_dir / name).chmod(0o755)
+
+        tool("git", "exit 0")
+        tool("bwrap", "exit 0")
+        env = dict(os.environ, PI_WSP_HOME=str(self.root), PATH=str(bin_dir))
+        result = sp.run([sys.executable, SCRIPT, "setup"], text=True, capture_output=True, env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("prérequis", result.stderr)
+        self.assertIn("codex login --device-auth", result.stderr)
+        check = [sys.executable, "-c", "import wsp; print('\\n'.join(wsp.codex_check()))"]
+        tool("codex", 'if [ "$1" = --version ]; then echo "codex-cli 0.179.0"; else echo "Logged in using ChatGPT"; fi')
+        out = sp.run(check, text=True, capture_output=True, env=env, cwd=SCRIPT.parent).stdout
+        self.assertIn("codex-cli 0.179.0", out)
+        self.assertIn("validé avec Codex 0.173.0", out)
+        self.assertIn("Logged in using ChatGPT", out)
+        tool("codex", 'if [ "$1" = --version ]; then echo "codex-cli 0.173.0"; else echo "Not logged in"; exit 1; fi')
+        out = sp.run(check, text=True, capture_output=True, env=env, cwd=SCRIPT.parent).stdout
+        self.assertNotIn("validé avec", out)
+        self.assertIn("pas connecté", out)
 
     def test_progress(self):
         self.assertEqual(self.cli("progress").strip(), "")

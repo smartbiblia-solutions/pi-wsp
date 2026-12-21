@@ -27,6 +27,7 @@ STEPS = {
     "run": ["all", "--detach"],
     "status": ["status"], "log": ["log", "--lines", "35"],
     "backup": ["backup"], "restore": ["restore"],
+    "archive": ["archive"],
 }
 
 
@@ -35,23 +36,45 @@ def execute(*args, cwd=HOME):
     sp.run(args, cwd=cwd, env=env, check=True)
 
 
+def codex_check():
+    """Codex is a prerequisite, installed and logged in by the user. install.sh installs it only when it is missing,
+    with apt-get and npm -g (root) and its output silenced: so setup stops before install.sh instead."""
+    path = shutil.which("codex")
+    if not path:
+        raise ValueError("Codex CLI introuvable : c'est un prérequis. Dans un terminal de l'instance :\n"
+                         f"  npm install -g @openai/codex@{CODEX}   (avec sudo si npm l'exige)\n"
+                         "  codex login --device-auth\n"
+                         "puis relancer /wsp-setup.")
+    lines = []
+    try:
+        version = sp.run([path, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
+    except (OSError, sp.TimeoutExpired):
+        version = ""
+    lines.append(f"Codex : {version or 'version inconnue'} ({path})")
+    if CODEX not in version.split():
+        lines.append(f"Attention : le harness est validé avec Codex {CODEX}. Une autre version peut échouer en cours "
+                     f"de session. Pour l'aligner : npm install -g @openai/codex@{CODEX}")
+    try:
+        login = sp.run([path, "login", "status"], capture_output=True, text=True, timeout=60)
+        status = " ".join((login.stdout + " " + login.stderr).split())
+        connected = login.returncode == 0 and "not logged in" not in status.lower()
+    except (OSError, sp.TimeoutExpired):
+        status, connected = "", False
+    if connected:
+        lines.append("Connexion Codex : " + status)
+    else:
+        lines.append("Attention : Codex n'est pas connecté. Exécuter codex login --device-auth dans un terminal "
+                     "de l'instance avant /wsp-check.")
+    return lines
+
+
 def setup():
-    print("WSP> Vérification des prérequis", flush=True)
-    for tool, package in [("git", "git"), ("npm", "npm"), ("bwrap", "bubblewrap")]:
+    print("WSP> Vérification des prérequis (git, bubblewrap, Codex)", flush=True)
+    for tool, package in [("git", "git"), ("bwrap", "bubblewrap")]:
         if not shutil.which(tool):
             raise ValueError(f"{tool} introuvable. Installer {package} sur cette instance puis relancer /wsp-setup.")
-    if not shutil.which("codex"):
-        # install.sh would try too, but silently (>/dev/null): install it here so that npm's error is visible.
-        print(f"WSP> Installation de Codex CLI {CODEX} (npm install -g)", flush=True)
-        manual = f"npm install -g @openai/codex@{CODEX}"
-        try:
-            execute("npm", "install", "-g", f"@openai/codex@{CODEX}")
-        except sp.CalledProcessError:
-            raise ValueError(f"npm n'a pas pu installer Codex (voir l'erreur ci-dessus). Exécuter {manual} "
-                             "dans un terminal de l'instance, puis relancer /wsp-setup.") from None
-        if not shutil.which("codex"):
-            raise ValueError("Codex est installé mais introuvable dans le PATH. Vérifier le dossier global de npm "
-                             "(npm prefix -g), ouvrir un nouveau terminal, puis relancer Pi et /wsp-setup.")
+    codex = codex_check()
+    print("\n".join(codex), flush=True)
     print("WSP> Récupération et vérification de WSP-Harness", flush=True)
     if not SRC.exists():
         execute("git", "init", "harness")
@@ -65,9 +88,8 @@ def setup():
     if not (BIN / "python").exists():
         venv.create(HOME / "venv", with_pip=True)
     print("WSP> Installation Python (PyTorch, vLLM…), plusieurs minutes sans affichage possibles", flush=True)
-    execute("bash", "install.sh", cwd=SRC)
-    print("Installation terminée. Dans un terminal, vérifier codex login status, "
-          "sinon exécuter codex login --device-auth. Puis /wsp-doctor.")
+    execute("bash", "install.sh", cwd=SRC)  # Codex present: install.sh only runs pip in the venv (no root)
+    print("\n".join(["Installation terminée.", *codex, "Étape suivante : /wsp-doctor."]))
 
 
 def init(profile):
@@ -92,7 +114,7 @@ def init(profile):
 def doctor():
     print("Dossier", HOME, "Python", sys.version.split()[0], flush=True)
     failed = []
-    for command in ["git --version", "npm --version", "nvidia-smi -L", "bwrap --version",
+    for command in ["git --version", "codex --version", "nvidia-smi -L", "bwrap --version",
                     "unshare --user --map-root-user id", "codex login status",
                     f"{BIN}/python"]:
         try:
@@ -245,7 +267,11 @@ def finished():
     text = outs[-1].read_text(encoding="utf-8", errors="replace")
     if any(mark in text for mark in ("❌", "⏹", "Traceback")):
         tail = "\n".join(text.splitlines()[-25:])
-        raise ValueError(f"Échec de l'étape en arrière-plan ({outs[-1]}) :\n{tail}")
+        # a failed edit session stays in place and blocks the next one until the harness step archive moves it
+        hint = ("\nPour relancer edit : corriger la cause (par exemple version ou connexion de Codex), puis /wsp-archive "
+                "(range la session précédente, poids d'origine et budget remis à zéro) et /wsp-run."
+                if "`archive`" in tail or "❌ edit" in tail else "")
+        raise ValueError(f"Échec de l'étape en arrière-plan ({outs[-1]}) :\n{tail}{hint}")
 
 
 def progress():

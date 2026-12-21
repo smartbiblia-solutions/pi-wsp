@@ -18,7 +18,7 @@ La commande `/wsp` affiche les commandes disponibles dans Pi.
 
 ## Installation sur l’instance
 
-Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
+Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap, **Codex CLI installé et connecté**,
 un pilote NVIDIA et un GPU avec BF16 natif. Vérifier la mémoire exigée par le profil.
 
 ```bash
@@ -27,6 +27,16 @@ source ~/.bashrc
 nvm install 24
 nvm use 24
 sudo apt update -qq && sudo apt install -y -qq bubblewrap
+```
+
+Codex CLI est un prérequis : pi-wsp ne l’installe pas. Le harness est validé avec la version 0.173.0.
+Si Codex est déjà installé, `codex --version` indique sa version : une autre version reste utilisable,
+mais `/wsp-setup` le signale, et un plantage de Codex en cours de session peut venir de là.
+
+```bash
+npm install -g @openai/codex@0.173.0    # préfixer de sudo si npm l’exige
+codex login --device-auth               # une fois par machine, sous l’utilisateur qui lance Pi
+codex login status
 ```
 
 Installer Pi et l’extension depuis le terminal de l’instance. Si Pi est déjà installé, passer à la commande `pi --version`.
@@ -50,15 +60,13 @@ pi
    `be98196fec246322dedb87738a337e7d5162dcd9` du harness et exécute son
    [installateur](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/install.sh)
    dans un environnement Python isolé (`venv`). L’installateur utilise `pip` pour installer les bibliothèques Python, dont PyTorch et vLLM.
-   **Si la commande `codex` est absente, `/wsp-setup` installe d’abord Codex CLI avec
-   `npm install -g @openai/codex@0.173.0`.** En cas d’échec, l’erreur de npm s’affiche et la commande
-   s’arrête : exécuter cette commande npm dans un terminal de l’instance, puis relancer `/wsp-setup`.
-   On peut aussi installer Codex avec cette commande avant `/wsp-setup`.
+   **`/wsp-setup` vérifie d’abord Codex** : si la commande `codex` est absente, il s’arrête avant
+   l’installateur et indique les commandes du prérequis. Sinon il affiche la version et le chemin de
+   Codex, un avertissement si ce n’est pas 0.173.0, et l’état de la connexion. Codex étant présent,
+   l’installateur du harness ne fait que des installations `pip` dans le `venv`, sans droits root.
    Pour suivre la progression, voir [Suivre l’installation](#suivre-linstallation).
-2. Dans le terminal Linux de la même instance et sous le même utilisateur, vérifier la connexion
-   avec `codex login status`. Si la CLI est déconnectée, exécuter `codex login --device-auth`
-   et suivre les indications du navigateur. Si la commande `codex` reste introuvable, 
-   installer la version prévue par le harness avec `npm install -g @openai/codex@0.173.0`, puis reprendre cette étape.
+2. Si `/wsp-setup` signale que Codex n’est pas connecté : dans le terminal Linux de la même instance
+   et sous le même utilisateur, exécuter `codex login --device-auth` et suivre les indications du navigateur.
 3. Dans Pi, lancer `/wsp-doctor` pour vérifier la compatibilité du GPU aux poids en BF16 (T4 insuffisant par exemple)
 
 ## Mémo des commandes
@@ -69,7 +77,7 @@ Toutes les commandes, dans l’ordre d’utilisation. Le parcours habituel :
 | # | Commande | Rôle | Coût |
 |---|---|---|---|
 | 1 | `/wsp` | Lister toutes les commandes dans cet ordre | Gratuit |
-| 2 | `/wsp-setup` | Une seule fois par instance : installer Codex CLI s’il est absent, puis le harness et ses bibliothèques Python (plusieurs minutes). Ensuite, dans un terminal : `codex login status`, sinon `codex login --device-auth` | Gratuit |
+| 2 | `/wsp-setup` | Une seule fois par instance : vérifier Codex (prérequis : installé et connecté ; version, chemin, connexion), puis installer le harness et ses bibliothèques Python (plusieurs minutes) | Gratuit |
 | 3 | `/wsp-doctor` | Vérifier GPU, BF16, connexion Codex et sandbox Linux | Gratuit |
 | 4 | `/wsp-model list`, `/wsp-model set qwen` | Choisir le modèle cible **avant de créer la tâche** : DeepSeek 1.5B par défaut, Qwen 0.8B avec `set qwen`. Vaut pour les tâches créées ensuite. Pour une seule tâche : `--model qwen` juste après le nom. La cible d’une tâche existante ne change plus | Gratuit |
 | 5 | `/wsp-design NOM objectif` | Créer une tâche : le modèle connecté dans Pi propose un plan puis génère les exemples. La tâche est validée et devient active. Relire ensuite `protocole.md`, `config.toml` et les deux JSON dans `~/.pi-wsp/tasks/NOM` | Quota du modèle Pi |
@@ -83,8 +91,9 @@ Toutes les commandes, dans l’ordre d’utilisation. Le parcours habituel :
 | 13 | `/wsp-probe` | *Profil fr uniquement* : mesure préliminaire du comportement en français | GPU |
 | 14 | `/wsp-check` | Tester une vraie session Codex dans le sandbox. Refusé avant smoke ok. À refaire après toute modification de la configuration | Quota Codex |
 | 15 | `/wsp-run` | En arrière-plan : modification des poids par Codex, puis comparaison du modèle original et du modèle modifié sur `test.json`. Refusé sans `/wsp-check` réussi avec la même configuration. Reprend là où il s’est arrêté | GPU et quota Codex |
-| 16 | `/wsp-backup` | Sauvegarder les résultats (dossier local `~/.pi-wsp/backups` : le copier sur un stockage durable) | Gratuit |
-| 17 | `/wsp-restore` | Restaurer une sauvegarde dans les fichiers de travail. Refaire ensuite `/wsp-check` | Gratuit |
+| 16 | `/wsp-archive` | *Après un `edit` en échec ou pour recommencer* : ranger la session edit précédente dans `wsp_harness/archive/` (notes, scripts, rapports), revenir aux poids d’origine et remettre le budget à zéro. Puis `/wsp-run` reprend à l’étape edit. Les évaluations du modèle original sont conservées | Gratuit |
+| 17 | `/wsp-backup` | Sauvegarder les résultats (dossier local `~/.pi-wsp/backups` : le copier sur un stockage durable) | Gratuit |
+| 18 | `/wsp-restore` | Restaurer une sauvegarde dans les fichiers de travail. Refaire ensuite `/wsp-check` | Gratuit |
 
 Après `/wsp-prepare`, toute modification de la tâche impose un nouveau nom. Seules les commandes
 payantes demandent confirmation. Une seule expérience à la fois par GPU.
@@ -94,6 +103,10 @@ le temps écoulé : installation (`/wsp-setup`), plan puis lot d’exemples (`/w
 « exemples de test 21 à 30 sur 40 »), étape du harness (`/wsp-prepare`, `/wsp-probe`, `/wsp-run` :
 download, setup, smoke…). À la fin d’une étape en arrière-plan, Pi affiche l’état des étapes, en
 erreur avec la fin de la sortie du harness si une étape a échoué.
+
+Si `edit` échoue (par exemple « Codex stopped with code 1 »), relancer `/wsp-run` ne suffit pas :
+le harness refuse une nouvelle session tant que la précédente est en place. Corriger la cause
+(version ou connexion de Codex), puis `/wsp-archive` et `/wsp-run`.
 
 Pour suivre le journal en direct dans un terminal de l’instance :
 

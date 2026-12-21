@@ -6,7 +6,7 @@ import { alive, startProgress } from "./progress.js";
 const script = fileURLToPath(new URL("./wsp.py", import.meta.url));
 // In the order of use: /wsp lists them in this order, as the README's memo.
 const actions = {
-  setup: "Installer Codex CLI via npm global si absent, puis WSP-Harness et ses bibliothèques Python dans un environnement isolé",
+  setup: "Vérifier Codex (prérequis : installé et connecté), puis installer WSP-Harness et ses bibliothèques Python dans un environnement isolé",
   doctor: "Vérifier GPU, BF16, authentification et isolation Linux",
   model: "Cible des nouvelles tâches · list ou set MODÈLE",
   design: "Concevoir un protocole avec Pi · NOM OBJECTIF",
@@ -20,6 +20,7 @@ const actions = {
   probe: "Mesurer le comportement en français sur GPU",
   check: "Tester le sandbox avec une session Codex facturable",
   run: "Lancer ou reprendre le pipeline complet (GPU et quota Codex)",
+  archive: "Ranger la session edit précédente : poids d'origine et budget remis à zéro, avant de relancer /wsp-run",
   backup: "Sauvegarder avec le harness sur le stockage configuré",
   restore: "Restaurer la sauvegarde et modifier les fichiers de travail",
 };
