@@ -55,11 +55,12 @@ tasks_test = ""`);
   let design;
   register({registerCommand: (key,c) => {if(key === "wsp-design") design = c.handler;}});
   let confirm = false, duplicate = false;
-  const messages = [];
+  const messages = [], bad = [];
   const ctx = {hasUI:true,model:{id:"mock"},ui:{
     confirm:async()=>confirm,notify:(msg)=>messages.push(msg)
   }, modelRegistry:{complete:async (_,context)=>{
     const text = context.messages[0].content;
+    if (text.includes("offset") && bad.length) return {stopReason:"stop",content:[{type:"text",text:bad.shift()}]};
     const plan = {criterion:"Extraire",metric:"90 %",controls:"Contrôle",practice:1,test:1,budget:25};
     const prompt = duplicate || text.includes('"split":"practice"') ? "A" : "B";
     const item = {prompt,category:"cote",lang:"fr",checks:[{type:"one_of",values:["A"]}]};
@@ -86,6 +87,28 @@ tasks_test = ""`);
   assert.doesNotMatch(config,/math500|DeepSeek/);
   assert.match(readFileSync(join(home,"tasks/dc/protocole.md"),"utf8"),/Qwen3.5-0.8B/);
   assert.equal(existsSync(join(home,"default-model")),false);
+  // A batch that is not JSON is generated again instead of aborting the design.
+  bad.push("pas du json");
+  await design("reprise Extraire la cote",ctx);
+  assert.ok(existsSync(join(home,"tasks/reprise/protocole.md")),messages.join("\n"));
+  // An unsupported check is caught per batch, before the controller is called.
+  const invalid = JSON.stringify({items:[{prompt:"Z",category:"cote",lang:"fr",checks:[{type:"regex",values:["A"]}]}]});
+  bad.push(invalid, invalid);
+  await design("invalide Extraire la cote",ctx);
+  assert.equal(existsSync(join(home,"tasks/invalide")),false);
+  assert.match(messages.at(-1),/invalide ou dupliqué/);
+});
+
+import { validItem } from "../design.js";
+test("validItem suit les contrôles acceptés par custom.design_item", () => {
+  const item = {prompt:"p",lang:"fr",category:"c",checks:[{type:"one_of",values:["A"]}]};
+  assert.ok(validItem(item));
+  assert.ok(validItem({...item,checks:[{type:"max_words",value:5},{type:"json",keys:["titre"]}]}));
+  for (const checks of [[], [{type:"regex",values:["A"]}], [{type:"one_of",values:[]}],
+                        [{type:"bullets",count:0}], [{type:"max_words",value:"5"}], [{type:"constructor"}]])
+    assert.equal(validItem({...item,checks}), false, JSON.stringify(checks));
+  assert.equal(validItem({...item,lang:" "}), false);
+  assert.equal(validItem(null), false);
 });
 
 import { install } from "../index.js";

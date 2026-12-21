@@ -9,6 +9,22 @@ function controller(script, action, name, data, model) {
   return result.stdout.trim();
 }
 
+// Same rules as custom.design_item: an invalid batch is generated again instead of failing after all batches.
+const FIELDS = {one_of: "values", contains: "values", json: "keys", max_words: "value", bullets: "count"};
+const filled = v => typeof v === "string" && v.trim() !== "";
+
+export function validItem(item) {
+  return ["lang", "category", "prompt"].every(k => filled(item?.[k])) &&
+    Array.isArray(item.checks) && item.checks.length > 0 &&
+    item.checks.every(check => {
+      if (!Object.hasOwn(FIELDS, check?.type)) return false;
+      const field = FIELDS[check.type], value = check[field];
+      return field === "values" || field === "keys"
+        ? Array.isArray(value) && value.length > 0 && value.every(filled)
+        : Number.isInteger(value) && value >= 1;
+    });
+}
+
 async function generate(ctx, instruction, data) {
   const response = await ctx.modelRegistry.complete(ctx.model, {
     messages: [{ role: "user", timestamp: Date.now(), content:
@@ -56,21 +72,28 @@ Si impossible, renvoie {"error":"motif"}. Rédige en français.`, brief);
         ctx.ui.notify(split + " · " + (rows.length + 1) + "–" + (rows.length + count), "info");
         let accepted = false;
         for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
-          const batch = await generate(ctx, `Génère exactement count cas synthétiques différents pour le lot indiqué.
+          let batch;
+          try {
+            batch = await generate(ctx, `Génère exactement count cas synthétiques différents pour le lot indiqué.
 Varie les formulations et entités. Respecte les proportions demandées, inclue des contrôles.
 Pour le test, change aussi les familles de situations. Évite les prompts déjà utilisés.
 Schéma {"items":[{"prompt":"consigne autonome et données","lang":"fr","category":"extraction","checks":[{"type":"one_of","values":["réponse"]}]}]}.
 Contrôles autorisés : one_of (réponses acceptées) ou contains (tous les fragments) avec values tableau de chaînes,
 max_words avec value entier positif, bullets avec count entier positif, json avec keys tableau de clés.
 Aucun texte ou champ supplémentaire.`, {target, brief, plan, split, count, offset: rows.length, used:[...used].slice(-60), attempt});
-          const prompts = batch?.items?.map(x => x.prompt?.trim().toLowerCase().replace(/\s+/g," "));
-          if (prompts?.length !== count || new Set(prompts).size !== count ||
-              prompts.some(p => !p || used.has(p))) continue;
+          } catch (error) {
+            if (error instanceof SyntaxError) continue; // JSON illisible : nouvel essai
+            throw error;
+          }
+          const items = batch?.items;
+          if (!Array.isArray(items) || items.length !== count || !items.every(validItem)) continue;
+          const prompts = items.map(x => x.prompt.trim().toLowerCase().replace(/\s+/g," "));
+          if (new Set(prompts).size !== count || prompts.some(p => used.has(p))) continue;
           prompts.forEach(p => used.add(p));
-          rows.push(...batch.items);
+          rows.push(...items);
           accepted = true;
         }
-        if (!accepted) throw new Error("Lot incomplet ou dupliqué. Aucun profil créé.");
+        if (!accepted) throw new Error("Lot incomplet, invalide ou dupliqué après deux essais. Aucun profil créé.");
       }
     }
     const result = controller(script, "design", name, data, target);

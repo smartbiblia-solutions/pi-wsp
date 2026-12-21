@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+pi-wsp is an extension for the [Pi](https://github.com/earendil-works/pi) coding agent that drives [WSP-Harness](https://github.com/jpacifico/wsp-harness) (Weight-Space Programming experiments: editing LLM weights directly, without gradient training) on a Linux NVIDIA GPU machine. Codex CLI acts as the researcher inside the harness's sandbox. All user-facing text (command descriptions, notifications, error messages, README, skill) is in **French**; keep it that way.
+
+## Commands
+
+```bash
+npm test                                   # node --test tests/*.test.js && python3 -m unittest discover -s tests
+node --test tests/pi.test.js               # JS tests only
+node --test --test-name-pattern="design" tests/pi.test.js   # single JS test
+python3 -m unittest discover -s tests      # Python tests only
+python3 -m unittest tests.test_wsp.Controller.test_custom   # single Python test (run from repo root)
+python3 wsp.py --help                      # list controller actions
+```
+
+No build, lint, or dependencies. Tests need Node 24+ and Python 3.11+ (`tomllib`) but no GPU: the harness is faked by writing a stub `harness/pipeline.py`, `configs/*.toml` and `harness/_checks.py` into a temp `PI_WSP_HOME`, and the Pi API is mocked. The Python tests create a `venv/bin/python` symlink, so they assume a POSIX environment.
+
+## Architecture
+
+Two layers, communicating only through subprocess calls to `python3 wsp.py <action> [profile] [--model M]` (stdin carries JSON for `design`):
+
+- **`index.js`**: Pi extension entry (declared in `package.json` under `pi.extensions`). Registers `/wsp` plus one `/wsp-<action>` command per key of the `actions` map. It validates arguments (task names match `^[a-z][a-z0-9-]{0,47}$`), asks for UI confirmation before any action that costs GPU time or Codex quota (everything except `model`, `new`, `validate`, `init`, `status`, `log`, `doctor`), then runs `wsp.py` through `pi.exec`. `setup` instead uses `install()`, which streams output and turns lines prefixed `WSP> ` into the Pi status bar. That prefix is the progress protocol between `wsp.py setup()` and the UI.
+- **`design.js`**: `/wsp-design`. Uses the model connected in Pi (`ctx.modelRegistry.complete`) to produce a JSON plan (criterion, metric, controls, practice/test/budget counts, each 1–500), asks for confirmation, then generates practice/test items in batches of at most 10 with prompt deduplication and one retry. It calls `wsp.py design-check` first and `wsp.py design` (JSON on stdin) at the end.
+- **`wsp.py`**: controller. `PI_WSP_HOME` (default `~/.pi-wsp`) holds `harness/` (upstream checkout pinned to `REV`), `venv/`, the built-in profiles `fr.toml`/`math.toml`, `tasks/<name>/` for custom tasks, an `active` file with the current profile, `default-model`, and state stamps. `STEPS` maps Pi actions to `pipeline.py` arguments, which run with the venv's Python and `cwd=harness/`.
+- **`custom.py`**: custom tasks. `task_template` derives a TOML from upstream `deepseek15_fr.toml` (with the `[models]`/`[harness]` sections swapped in from `qwen35_math.toml` for Qwen). `create` rewrites specific keys by regex; each key must match exactly once, or it fails loudly when upstream configs change. `validate` uses upstream `harness/_checks.validate_item` and returns a digest over the config and both JSON files. `save_design` writes into a temp dir and renames it atomically into `tasks/<name>`.
+
+### Invariants enforced by the controller (don't weaken them)
+
+- Harness pinned to commit `REV`. `setup` refuses any other HEAD or a dirty tree. Changing the pin also means updating the README links.
+- `pipeline()` refuses configs where `astra.sandbox != "workspace-write"` or `paths.backup_hf_repo` is set.
+- Gating by SHA-256 digest: `run` requires a `<profile>.checked` stamp that matches the current config digest (written by a successful `check`, cleared by `check`/`prepare`/`restore`). For custom tasks, `tasks/<name>/.prepared` freezes the task after `prepare`, and any later change to the config or JSON is rejected; to change a task, create one under a new name.
+- `test.json` is listed in the researcher's `forbidden_paths` and must never be exposed to the researcher.
+- `init` never overwrites an existing `fr.toml`/`math.toml`. It only rewrites `/content/` paths under `PI_WSP_HOME/runs` when it first creates the file.
+- `os.umask(0o077)`. Only `ValueError`/`OSError`/`KeyError`/`CalledProcessError` become clean exits (`sys.exit(str(err))`), so raise one of these with a French message for user-facing errors.
+
+Supported targets are the `MODELS` aliases in `custom.py` (`deepseek`, `qwen`). The `fr`→DeepSeek and `math`→Qwen built-in profiles come from `PROFILES` in `wsp.py`. `probe` works only with the `fr` profile.
+
+`skills/wsp/SKILL.md` is a Pi skill (declared under `pi.skills`) telling the agent how to monitor and report experiments. It calls `python3 ../../wsp.py`, so keep that relative path valid.

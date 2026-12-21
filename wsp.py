@@ -59,6 +59,8 @@ def init(profile):
     source = SRC / "configs" / (name + ".toml")
     dest = HOME / (profile + ".toml")
     if not dest.exists():
+        if not source.is_file():
+            raise ValueError("Exécuter /wsp-setup avant /wsp-init")
         raw = source.read_text()
         paths = tomllib.loads(raw)["paths"]
         raw = raw.replace(json.dumps(paths["backup_dir"]), json.dumps(str(HOME / "backups" / name)))
@@ -89,15 +91,31 @@ def doctor():
     print("Diagnostic local réussi. Vérifier aussi /wsp-check.")
 
 
+def smoke_ok(settings):
+    """True once the harness has recorded a successful smoke step for this profile.
+    The detached prepare writes it to <paths.root>/pipeline/state.json."""
+    state = Path(settings["paths"]["root"]).expanduser() / "pipeline" / "state.json"
+    try:
+        return json.loads(state.read_text())["steps"]["smoke"]["status"] == "ok"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def pipeline(action):
-    profile = (HOME / "active").read_text().strip()
+    active = HOME / "active"
+    if not active.is_file():
+        raise ValueError("Aucun profil actif. Lancer /wsp-init ou /wsp-new")
+    profile = active.read_text().strip()
     if not custom.valid(profile):
         raise ValueError("Profil invalide")
     named = profile not in PROFILES
     cfg = HOME / "tasks" / profile / "config.toml" if named else HOME / (profile + ".toml")
+    if not cfg.is_file():
+        raise ValueError("Configuration absente : " + str(cfg))
     raw = cfg.read_bytes()
     settings = tomllib.loads(raw.decode())
-    if settings["astra"]["sandbox"] != "workspace-write" or settings["paths"].get("backup_hf_repo"):
+    if (settings.get("astra", {}).get("sandbox") != "workspace-write"
+            or settings.get("paths", {}).get("backup_hf_repo")):
         raise ValueError("Conserver sandbox workspace-write et backup_hf_repo vide")
     stamp = HOME / (profile + ".checked")
     digest = hashlib.sha256(raw).hexdigest()
@@ -111,6 +129,9 @@ def pipeline(action):
     if action == "validate":
         print("Configuration vérifiée", cfg, settings["models"].get("target", ""))
         return
+    if action in ("check", "run") and not smoke_ok(settings):
+        raise ValueError("smoke n'a pas encore réussi. Lancer /wsp-prepare si besoin, "
+                         "puis attendre smoke ok dans /wsp-status")
     if action == "run" and (not stamp.exists() or stamp.read_text() != digest):
         raise ValueError("Exécuter /wsp-check avec cette configuration avant /wsp-run")
     if action in ("check", "restore", "prepare"):
@@ -190,5 +211,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, sp.CalledProcessError) as err:
+    except KeyError as err:
+        sys.exit("Champ manquant : " + str(err.args[0] if err.args else err))
+    except (OSError, ValueError, sp.CalledProcessError) as err:
         sys.exit(str(err))

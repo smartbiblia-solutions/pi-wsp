@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess as sp
@@ -28,11 +29,23 @@ class Controller(unittest.TestCase):
         result = sp.run([sys.executable, SCRIPT, *args], text=True, capture_output=True,
                         env=dict(os.environ, PI_WSP_HOME=str(self.root)))
         self.assertEqual(result.returncode == 0, ok, result.stderr)
+        self.last_error = result.stderr
         return result.stdout
+
+    def smoke(self, run, status="ok"):
+        # What the detached prepare leaves behind once the harness has finished smoke.
+        state = self.root / "runs" / run / "pipeline/state.json"
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps({"steps": {"smoke": {"status": status}}}))
 
     def test_check(self):
         self.assertIn("runs/qwen35", self.cfg.read_text())
         self.cli("run", ok=False)
+        self.cli("check", ok=False)
+        self.assertIn("smoke", self.last_error)
+        self.smoke("qwen35", "running")
+        self.cli("check", ok=False)
+        self.smoke("qwen35")
         self.assertIn("check --live", self.cli("check"))
         self.assertIn("all --detach", self.cli("run"))
         self.cfg.write_text(self.cfg.read_text() + "# user change")
@@ -56,7 +69,10 @@ class Controller(unittest.TestCase):
         self.cli("new", "cotes")
         self.cli("new", "cotes", ok=False)
         self.cli("validate")
+        self.cli("check", ok=False)
         self.cli("prepare")
+        self.cli("check", ok=False)  # prepare launched but smoke not finished yet
+        self.smoke("custom-cotes")
         self.cli("check")
         self.cli("run")
         folder = self.root / "tasks/cotes"
@@ -65,6 +81,32 @@ class Controller(unittest.TestCase):
         self.cli("run", ok=False)
         test.write_text((folder / "practice.json").read_text().replace("practice-", "test-"))
         self.cli("validate", ok=False)
+        test.write_text("[]")
+        self.cli("validate", ok=False)
+        self.assertIn("items vide ou invalide", self.last_error)
+
+    def test_clear_errors(self):
+        (self.root / "active").unlink()
+        self.cli("status", ok=False)
+        self.assertIn("/wsp-init", self.last_error)
+        self.cli("init", "fr", ok=False)  # harness config absent: setup not run
+        self.assertIn("/wsp-setup", self.last_error)
+        self.cli("init", "math")
+        self.cfg.write_text(self.cfg.read_text().replace('sandbox = "workspace-write"\n', ""))
+        self.cli("check", ok=False)
+        self.assertIn("workspace-write", self.last_error)
+        self.assertNotIn("Traceback", self.last_error)
+
+    def test_design_item(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        from custom import design_item
+        item = {"lang": "fr", "category": "c", "prompt": "p", "checks": [{"type": "regex", "values": ["a"]}]}
+        with self.assertRaisesRegex(ValueError, "non pris en charge"):
+            design_item(item, "test", 1)
+        with self.assertRaisesRegex(ValueError, "champ manquant lang"):
+            design_item({k: v for k, v in item.items() if k != "lang"}, "test", 1)
+        item["checks"] = [{"type": "max_words", "value": 5, "extra": 1}]
+        self.assertEqual(design_item(item, "test", 1)["checks"], [{"type": "max_words", "value": 5, "part": "answer"}])
 
     def test_model_preference(self):
         self.assertIn("DeepSeek", self.cli("model", "list").splitlines()[0])

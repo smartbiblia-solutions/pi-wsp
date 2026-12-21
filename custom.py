@@ -93,7 +93,8 @@ def validate(src, cfg, settings, raw, destination=None):
             raise ValueError("Chemin attendu : " + str(cfg.parent / filename))
         blob = (cfg.parent / filename).read_bytes()
         digest.update(hashlib.sha256(blob).digest())
-        rows = json.loads(blob)["items"]
+        data = json.loads(blob)
+        rows = data.get("items") if isinstance(data, dict) else None
         if not isinstance(rows, list) or not rows:
             raise ValueError(filename + " : items vide ou invalide")
         for i, row in enumerate(rows):
@@ -112,13 +113,26 @@ def validate(src, cfg, settings, raw, destination=None):
     return digest.hexdigest()
 
 
+DESIGN_CHECKS = {"one_of": "values", "contains": "values", "json": "keys",
+                 "max_words": "value", "bullets": "count"}
+
+
 def design_item(item, split, index):
+    # design.js validItem applies the same rules per batch; keep both in step.
+    missing = [key for key in ("lang", "category", "prompt", "checks") if key not in item]
+    if missing:
+        raise ValueError(f"{split} {index} : champ manquant {', '.join(missing)}")
     row = {key: item[key] for key in ("lang", "category", "prompt", "checks")}
     row["id"] = f"{split}-{index:04d}"
+    if not isinstance(row["checks"], list) or not row["checks"]:
+        raise ValueError(f"{split} {index} : checks doit être une liste non vide")
     for check in row["checks"]:
-        kind = check["type"]
-        field = {"one_of": "values", "contains": "values", "json": "keys",
-                 "max_words": "value", "bullets": "count"}[kind]
+        kind = check.get("type") if isinstance(check, dict) else None
+        if kind not in DESIGN_CHECKS:
+            raise ValueError(f"{split} {index} : contrôle non pris en charge {kind!r}")
+        field = DESIGN_CHECKS[kind]
+        if field not in check:
+            raise ValueError(f"{kind} attend le champ {field}")
         value = check[field]
         if field in ("values", "keys"):
             if not isinstance(value, list) or not value or not all(isinstance(v, str) and v.strip() for v in value):
