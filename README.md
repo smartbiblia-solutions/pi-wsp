@@ -58,6 +58,28 @@ pi
    installer la version prévue par le harness avec `npm install -g @openai/codex@0.173.0`, puis reprendre cette étape.
 3. Dans Pi, lancer `/wsp-doctor` pour vérifier la compatibilité du GPU aux poids en BF16 (T4 insuffisant par exemple)
 
+## Mémo des commandes
+
+Après l’initialisation, une expérience s’enchaîne ainsi :
+`/wsp-design` (ou `/wsp-new` puis `/wsp-validate`) → `/wsp-prepare` → attendre smoke ok → `/wsp-baseline` → `/wsp-check` → `/wsp-run`.
+
+| Étape | Commande | Rôle | Coût |
+|---|---|---|---|
+| 1 | `/wsp-design NOM objectif` ou `/wsp-new NOM` | Créer la tâche et l’activer. `/wsp-design` fait générer le plan et les exemples par le modèle connecté dans Pi, puis valide les fichiers. Avec `/wsp-new`, on écrit les exemples soi-même | Quota du modèle Pi (`/wsp-design`) |
+| 2 | Relecture | Vérifier `protocole.md`, `config.toml`, `practice.json` et `test.json` dans `~/.pi-wsp/tasks/NOM`, surtout les réponses attendues | – |
+| 3 | `/wsp-validate` | Revérifier les fichiers après une modification manuelle. Facultatif : `/wsp-prepare` refait ce contrôle | Gratuit |
+| 4 | `/wsp-prepare` | En arrière-plan : télécharger le modèle, installer, lancer smoke et le diagnostic de départ. Les fichiers de la tâche sont ensuite figés | GPU |
+| 5 | `/wsp-status`, `/wsp-log` | Suivre la préparation jusqu’à smoke ok | Gratuit |
+| 6 | `/wsp-baseline` | Score du modèle original sur la pratique. S’il réussit déjà presque tout, inutile de poursuivre | Gratuit |
+| 7 | `/wsp-check` | Tester une vraie session Codex dans le sandbox. Refusé avant smoke ok | Quota Codex |
+| 8 | `/wsp-run` | En arrière-plan : modification des poids par Codex, puis comparaison du modèle original et du modèle modifié sur `test.json`. Refusé sans `/wsp-check` réussi avec la même configuration | GPU et quota Codex |
+| 9 | `/wsp-status`, `/wsp-log`, `/wsp-backup` | Suivre jusqu’à la fin, puis sauvegarder | Gratuit |
+
+`/wsp-design` ne lance pas `/wsp-prepare` et n’utilise pas le GPU. Après `/wsp-prepare`, toute
+modification de la tâche impose un nouveau nom. Après une modification de la configuration,
+refaire `/wsp-check`. `/wsp-init NOM` revient à une tâche existante. Seules les commandes payantes
+demandent confirmation. Une seule expérience à la fois par GPU.
+
 ## Première expérience : rejouer les use cases de WSP-Harness
 
 1. Dans Pi, lancer `/wsp-init fr` (DeepSeek 1.5B) ou
