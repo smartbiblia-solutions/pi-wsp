@@ -41,6 +41,22 @@ def task_template(src, model):
     return text
 
 
+def with_start_guardrail(template):
+    """Turn on the harness guardrail "start": during smoke, outside the budget and with no Codex session, the original
+    model answers the practice set and the graded answers go to <root>/wsp/start/ (read by /wsp-baseline)."""
+    current = tomllib.loads(template)["harness"].get("guardrails")
+    if current is None:
+        template, n = re.subn(r"^(\[harness\][^\n]*)$", r'\1\nguardrails = ["start"]', template, flags=re.M)
+    elif "start" not in current:
+        template, n = re.subn(r"^guardrails\s*=.*$", lambda _: "guardrails = " + json.dumps([*current, "start"]),
+                              template, flags=re.M)
+    else:
+        return template
+    if n != 1:
+        raise ValueError("Section [harness] inattendue dans le modèle TOML")
+    return template
+
+
 def create(home, src, name, design=None, *, model):
     template = task_template(src, model)
     folder = home / "tasks" / name
@@ -62,6 +78,7 @@ def create(home, src, name, design=None, *, model):
                               template, flags=re.M)
         if n != 1:
             raise ValueError("Champ du modèle TOML inattendu : " + key)
+    template = with_start_guardrail(template)
     tomllib.loads(template)
     if design:
         return save_design(src, folder, template, design)

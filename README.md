@@ -167,6 +167,14 @@ Lancer /wsp-validate puis /wsp-prepare. Après le démarrage de la préparation,
 fichiers sont figés pour ce profil. Pour modifier la tâche, utiliser un nouveau nom.
 Attendre la réussite de smoke dans /wsp-status avant /wsp-check puis /wsp-run :
 les deux commandes sont refusées tant que smoke n’a pas réussi.
+
+Pendant smoke, le modèle original répond aux exemples de pratique (diagnostic de départ,
+sur GPU, sans session Codex ni passe du budget). `/wsp-baseline` affiche son score. Si le modèle
+réussit déjà presque tout, WSP a peu à gagner : rendre la tâche plus difficile ou en choisir une autre.
+`/wsp-check` le signale dans sa demande de confirmation à partir de 90 % de réussite.
+Le diagnostic est activé (`guardrails = ["start"]` dans `[harness]`) pour les tâches créées
+par /wsp-new ou /wsp-design. Pour une tâche plus ancienne, ajouter cette ligne avant /wsp-prepare.
+Les profils fr et math ne l’activent pas.
 Revenir à la tâche avec /wsp-init cotes. La commande /wsp-probe reste spécifique au profil fr.
 Une nouvelle métrique absente des contrôles du harness nécessite du développement Python.
 

@@ -67,6 +67,9 @@ class Controller(unittest.TestCase):
             '[harness]\nbudget_edit = 10\npractice = ""\npractice_builder = ""\n[eval]\ntasks_test = ""')
         self.cli("new", "../test", ok=False)
         self.cli("new", "cotes")
+        self.assertIn('guardrails = ["start"]', (self.root / "tasks/cotes/config.toml").read_text())
+        self.cli("baseline", ok=False)
+        self.assertIn("pas encore disponible", self.last_error)
         self.cli("new", "cotes", ok=False)
         self.cli("validate")
         self.cli("check", ok=False)
@@ -96,6 +99,34 @@ class Controller(unittest.TestCase):
         self.cli("check", ok=False)
         self.assertIn("workspace-write", self.last_error)
         self.assertNotIn("Traceback", self.last_error)
+
+    def test_baseline(self):
+        self.cli("baseline", ok=False)  # built-in math profile: no starting diagnosis
+        self.assertIn("désactivé", self.last_error)
+        self.assertEqual(self.cli("baseline-warn").strip(), "")
+        start = self.root / "runs/qwen35/wsp/start"
+        start.mkdir(parents=True)
+        answers = start / "answers.jsonl"
+        rows = [{"strict": True, "category": "a"}, {"strict": False, "cut": True, "category": "b"}]
+        answers.write_text("\n".join(json.dumps(r) for r in rows))
+        out = self.cli("baseline")
+        self.assertIn("Réussies 1/2 (50 %)", out)
+        self.assertIn("coupées à la limite de tokens 1", out)
+        self.assertIn("a 1/1 · b 0/1", out)
+        self.assertEqual(self.cli("baseline-warn").strip(), "")
+        answers.write_text("\n".join(json.dumps({"strict": i < 9}) for i in range(10)))
+        self.assertIn("déjà 90 %", self.cli("baseline-warn"))
+        self.assertIn("peu à gagner", self.cli("baseline"))
+
+    def test_start_guardrail(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        from custom import with_start_guardrail
+        base = '[harness]  # note\nbudget_edit = 10\n[harness.trace]\nx = 1\n'
+        self.assertIn('[harness]  # note\nguardrails = ["start"]\n', with_start_guardrail(base))
+        other = base.replace("budget_edit", 'guardrails = ["ledger"]\nbudget_edit')
+        self.assertIn('guardrails = ["ledger", "start"]', with_start_guardrail(other))
+        done = with_start_guardrail(base)
+        self.assertEqual(with_start_guardrail(done), done)
 
     def test_design_item(self):
         sys.path.insert(0, str(SCRIPT.parent))

@@ -17,6 +17,7 @@ BIN = HOME / "venv/bin"
 REV = "be98196fec246322dedb87738a337e7d5162dcd9"
 URL = "https://github.com/jpacifico/wsp-harness.git"
 PROFILES = {"fr": "deepseek15_fr", "math": "qwen35_math"}
+BASELINE_HIGH = 0.9  # share of practice answers passed by the original model above which /wsp-check warns
 STEPS = {
     "prepare": ["download", "setup", "smoke", "--detach"],
     "check": ["check", "--live"],
@@ -101,7 +102,8 @@ def smoke_ok(settings):
         return False
 
 
-def pipeline(action):
+def active_config():
+    """The active profile, whether it is a custom task, its config path, raw bytes and parsed settings."""
     active = HOME / "active"
     if not active.is_file():
         raise ValueError("Aucun profil actif. Lancer /wsp-init ou /wsp-new")
@@ -113,7 +115,58 @@ def pipeline(action):
     if not cfg.is_file():
         raise ValueError("Configuration absente : " + str(cfg))
     raw = cfg.read_bytes()
-    settings = tomllib.loads(raw.decode())
+    return profile, named, cfg, raw, tomllib.loads(raw.decode())
+
+
+def start_answers(settings):
+    """Graded answers of the original model written by the harness's starting diagnosis (guardrail "start",
+    run during smoke) to <paths.root>/wsp/start/answers.jsonl. None until they exist."""
+    path = Path(settings["paths"]["root"]).expanduser() / "wsp" / "start" / "answers.jsonl"
+    if not path.is_file():
+        return path, None
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return path, rows or None
+
+
+def baseline_warning(rows):
+    rate = sum(bool(r.get("strict")) for r in rows) / len(rows)
+    if rate >= BASELINE_HIGH:
+        return (f"Le modèle original réussit déjà {round(100 * rate)} % des exemples de pratique : "
+                "WSP a peu à gagner. Rendre la tâche plus difficile ou en choisir une autre.")
+    return ""
+
+
+def baseline(warn_only=False):
+    profile, _, _, _, settings = active_config()
+    path, rows = start_answers(settings)
+    if warn_only:  # used by Pi before /wsp-check: prints nothing unless the original model already does well
+        if rows:
+            print(baseline_warning(rows))
+        return
+    if not rows:
+        if "start" not in settings.get("harness", {}).get("guardrails", []):
+            raise ValueError("Diagnostic de départ désactivé pour ce profil. Pour une tâche, ajouter "
+                             'guardrails = ["start"] dans [harness] avant /wsp-prepare, ou créer une nouvelle tâche.')
+        raise ValueError("Diagnostic pas encore disponible. Lancer /wsp-prepare et attendre smoke ok dans /wsp-status")
+    n = len(rows)
+    passed = sum(bool(r.get("strict")) for r in rows)
+    cut = sum(bool(r.get("cut")) for r in rows)
+    print(f"Diagnostic de départ · {profile} · modèle original, {n} réponses sur les exemples de pratique")
+    print(f"Réussies {passed}/{n} ({round(100 * passed / n)} %) · coupées à la limite de tokens {cut}")
+    categories = {}
+    for r in rows:
+        score = categories.setdefault(r.get("category") or "-", [0, 0])
+        score[0] += bool(r.get("strict"))
+        score[1] += 1
+    if len(categories) > 1:
+        print("Par catégorie · " + " · ".join(f"{c} {a}/{b}" for c, (a, b) in sorted(categories.items())))
+    print(baseline_warning(rows) or "Le modèle original échoue sur une partie de la tâche : "
+          "poursuivre avec /wsp-check puis /wsp-run.")
+    print("Détail", path.parent / "digest.md")
+
+
+def pipeline(action):
+    profile, named, cfg, raw, settings = active_config()
     if (settings.get("astra", {}).get("sandbox") != "workspace-write"
             or settings.get("paths", {}).get("backup_hf_repo")):
         raise ValueError("Conserver sandbox workspace-write et backup_hf_repo vide")
@@ -148,7 +201,8 @@ def pipeline(action):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["model", "design", "design-check", "setup", "init", "new", "validate", "doctor", *STEPS])
+    parser.add_argument("action", choices=["model", "design", "design-check", "setup", "init", "new", "validate", "doctor",
+                                           "baseline", "baseline-warn", *STEPS])
     parser.add_argument("profile", nargs="?")
     parser.add_argument("--model")
     args = parser.parse_args()
@@ -204,6 +258,8 @@ def main():
         setup()
     elif args.action == "doctor":
         doctor()
+    elif args.action in ("baseline", "baseline-warn"):
+        baseline(warn_only=args.action == "baseline-warn")
     else:
         pipeline(args.action)
 

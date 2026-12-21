@@ -12,6 +12,7 @@ const actions = {
   init: "Sélectionner un profil sans écraser ses réglages (fr, math ou nom)",
   doctor: "Vérifier GPU, BF16, authentification et isolation Linux",
   prepare: "Télécharger le modèle et préparer les tests GPU en arrière-plan",
+  baseline: "Afficher le score du modèle original sur les exemples de pratique (après smoke)",
   check: "Tester le sandbox avec une session Codex facturable",
   probe: "Mesurer le comportement en français sur GPU",
   run: "Lancer ou reprendre le pipeline complet (GPU et quota Codex)",
@@ -77,8 +78,15 @@ export default function register(pi) {
         } else if (action === "init" && parts.length === 1) valid = validName;
         if (!valid) return ctx.ui.notify(description, "error");
         try {
-          if (!["model", "new", "validate", "init", "status", "log", "doctor"].includes(action)) {
-            if (!ctx.hasUI || !await ctx.ui.confirm("pi-wsp", description + " ?")) return;
+          if (!["model", "new", "validate", "init", "status", "log", "doctor", "baseline"].includes(action)) {
+            let question = description + " ?";
+            if (action === "check") {
+              // Warn before a billable session when the original model already passes the practice set.
+              const warning = await pi.exec("python3", [script, "baseline-warn"]).catch(() => null);
+              const text = warning?.code === 0 ? (warning.stdout ?? "").trim() : "";
+              if (text) question = text + "\n\n" + question;
+            }
+            if (!ctx.hasUI || !await ctx.ui.confirm("pi-wsp", question)) return;
           }
           ctx.ui.notify(description + "…", "info");
           const result = action === "setup" ? await install(ctx, script) : await pi.exec("python3", [script, action, ...params]);

@@ -15,6 +15,27 @@ test("Pi valide le profil et respecte une annulation", async () => {
   assert.deepEqual(calls, [["python3","init","math"]]);
 });
 
+test("/wsp-check affiche l'avertissement du diagnostic de départ avant confirmation", async () => {
+  const commands = {}, calls = [], questions = [];
+  let warning = "Le modèle original réussit déjà 95 % des exemples de pratique";
+  register({
+    registerCommand: (key, c) => commands[key] = c.handler,
+    exec: async (exe, args) => {
+      calls.push(args.slice(1));
+      return {code:0, stdout: args[1] === "baseline-warn" ? warning + "\n" : ""};
+    },
+  });
+  const ctx = {hasUI:true, ui:{notify(){}, confirm:async (_, q) => { questions.push(q); return false; }}};
+  await commands["wsp-check"]("", ctx);
+  warning = "";
+  await commands["wsp-check"]("", ctx);
+  await commands["wsp-baseline"]("", ctx);
+  assert.match(questions[0], /déjà 95 %[\s\S]*Codex facturable/);
+  assert.doesNotMatch(questions[1], /déjà/);
+  assert.equal(questions.length, 2);  // baseline needs no confirmation
+  assert.deepEqual(calls, [["baseline-warn"], ["baseline-warn"], ["baseline"]]);
+});
+
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,6 +99,7 @@ tasks_test = ""`);
   assert.ok(existsSync(join(home,"tasks/cotes/protocole.md")),messages.join("\n"));
   assert.equal(readFileSync(join(home,"active"),"utf8"),"cotes");
   assert.match(readFileSync(join(home,"tasks/cotes/config.toml"),"utf8"),/budget_edit = 25/);
+  assert.match(readFileSync(join(home,"tasks/cotes/config.toml"),"utf8"),/guardrails = \["start"\]/);
   await run();
   assert.match(messages.at(-1),/nouveau nom/);
   await design("dc --model qwen Extraire la cote",ctx);
