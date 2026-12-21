@@ -140,10 +140,20 @@ class Controller(unittest.TestCase):
         self.cli("finished", ok=False)
         self.assertIn("CUDA out of memory", self.last_error)
         self.assertNotIn("/wsp-archive", self.last_error)
+        session = self.root / "runs/qwen35/wsp_harness/logs/session_edit_20261221_113000.jsonl"
+        session.parent.mkdir(parents=True)
+        session.write_text("Reading additional input from stdin...\n"
+                           '{"type":"thread.started","thread_id":"t1"}\n'
+                           '{"type":"error","message":"You\'ve hit your usage limit. Try again at 6:20 PM."}\n'
+                           '{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit. Try again at 6:20 PM."}}\n')
         (logs / "detached_20261221_113000.out").write_text(
+            f'Astra session "edit" started (raw log: {session}, limit 240 min)\n'
             "WARNING Codex stopped with code 1\n❌ edit: Astra did not write reports/edit_report.json\n")
         self.cli("finished", ok=False)
         self.assertIn("/wsp-archive", self.last_error)
+        self.assertIn("Erreur de Codex (journal de session) : You've hit your usage limit. Try again at 6:20 PM.",
+                      self.last_error)
+        self.assertIn("Limite d'usage", self.last_error)
         (logs / "detached_20261221_120000.out").write_text(
             "❌ edit: A previous edit session is still in place. Run the `archive` step to start again.\n")
         self.cli("finished", ok=False)

@@ -33,7 +33,7 @@ Two layers, communicating only through subprocess calls to `python3 wsp.py <acti
 ### Invariants enforced by the controller (don't weaken them)
 
 - Codex CLI is a user prerequisite (installed and logged in); pi-wsp never installs it. `setup` runs `codex_check` before the harness's `install.sh`: that script installs Codex only when `codex` is missing, with `apt-get`/`npm -g` (root) and silenced output, so with Codex present it only runs `pip` in the venv. A version other than `CODEX` (0.173.0) or a missing login only warns.
-- `archive` runs the harness step of that name: a failed or finished `edit` session blocks a new one until it is archived. `finished` points to `/wsp-archive` when `edit` failed or the harness output asks for it.
+- `archive` runs the harness step of that name: a failed or finished `edit` session blocks a new one until it is archived. `finished` points to `/wsp-archive` when `edit` failed or the harness output asks for it, and adds Codex's own last error from the session's raw log (`session_error`: the harness itself only logs "Codex stopped with code N").
 - Harness pinned to commit `REV`. `setup` refuses any other HEAD or a dirty tree. Changing the pin also means updating the README links.
 - `pipeline()` refuses configs where `astra.sandbox != "workspace-write"` or `paths.backup_hf_repo` is set.
 - Gating by SHA-256 digest: `run` requires a `<profile>.checked` stamp that matches the current config digest (written by a successful `check`, cleared by `check`/`prepare`/`restore`). For custom tasks, `tasks/<name>/.prepared` freezes the task after `prepare`, and any later change to the config or JSON is rejected; to change a task, create one under a new name.

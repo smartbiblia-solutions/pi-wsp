@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess as sp
@@ -267,11 +268,45 @@ def finished():
     text = outs[-1].read_text(encoding="utf-8", errors="replace")
     if any(mark in text for mark in ("❌", "⏹", "Traceback")):
         tail = "\n".join(text.splitlines()[-25:])
-        # a failed edit session stays in place and blocks the next one until the harness step archive moves it
-        hint = ("\nPour relancer edit : corriger la cause (par exemple version ou connexion de Codex), puis /wsp-archive "
-                "(range la session précédente, poids d'origine et budget remis à zéro) et /wsp-run."
-                if "`archive`" in tail or "❌ edit" in tail else "")
+        hint = ""
+        if "`archive`" in tail or "❌ edit" in tail:
+            # The harness only logs "Codex stopped with code 1": Codex's own reason is in the session's raw log
+            error = session_error(text, settings)
+            if error:
+                hint += "\n\nErreur de Codex (journal de session) : " + error
+                if "usage limit" in error.lower():
+                    hint += ("\nLimite d'usage du compte Codex atteinte. Dans un terminal : codex, puis /status, affiche "
+                             "les limites restantes et l'heure de réinitialisation. Relancer /wsp-run après cette heure.")
+            # a session that used runs stays in place and blocks the next one until the harness step archive moves it
+            hint += ("\nPour relancer edit : corriger la cause, puis /wsp-run. Si la session avait utilisé des essais "
+                     "(edit n/N avec n > 0 dans le statut), lancer d'abord /wsp-archive (poids d'origine, budget remis à zéro).")
         raise ValueError(f"Échec de l'étape en arrière-plan ({outs[-1]}) :\n{tail}{hint}")
+
+
+def session_error(text, settings):
+    """The last error Codex reported in the raw log of the latest Astra session ("error" or "turn.failed" events).
+    The harness names that log in its output ("raw log: …jsonl"), under <root>/wsp_harness/logs."""
+    named = re.findall(r"raw log: (\S+?\.jsonl)", text)
+    logs = [Path(named[-1])] if named else sorted(
+        (Path(settings["paths"]["root"]).expanduser() / "wsp_harness" / "logs").glob("session_*.jsonl"))[-1:]
+    message = ""
+    for log in logs:
+        try:
+            lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "error":
+                message = str(event.get("message") or message)
+            elif event.get("type") == "turn.failed":
+                message = str((event.get("error") or {}).get("message") or message)
+    return " ".join(message.split())[:600]
 
 
 def progress():
