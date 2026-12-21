@@ -32,7 +32,7 @@ sudo apt update -qq && sudo apt install -y -qq bubblewrap
 Installer Pi et l’extension depuis le terminal de l’instance. Si Pi est déjà installé, passer à la commande `pi --version`.
 
 ```bash
-npm install -g @earendil-works/pi-coding-agent
+npm install -g @earendil-works/pi-coding-agent@1.10.0
 npm config set allow-scripts=protobufjs --location=user
 pi --version
 pi install git:github.com/smartbiblia-solutions/pi-wsp
@@ -50,7 +50,10 @@ pi
    `be98196fec246322dedb87738a337e7d5162dcd9` du harness et exécute son
    [installateur](https://github.com/jpacifico/wsp-harness/blob/be98196fec246322dedb87738a337e7d5162dcd9/install.sh)
    dans un environnement Python isolé (`venv`). L’installateur utilise `pip` pour installer les bibliothèques Python, dont PyTorch et vLLM.
-   **Si la commande `codex` est absente, l’installateur tente de l’installer globalement via npm.**
+   **Si la commande `codex` est absente, `/wsp-setup` installe d’abord Codex CLI avec
+   `npm install -g @openai/codex@0.173.0`.** En cas d’échec, l’erreur de npm s’affiche et la commande
+   s’arrête : exécuter cette commande npm dans un terminal de l’instance, puis relancer `/wsp-setup`.
+   On peut aussi installer Codex avec cette commande avant `/wsp-setup`.
    Pour suivre la progression, voir [Suivre l’installation](#suivre-linstallation).
 2. Dans le terminal Linux de la même instance et sous le même utilisateur, vérifier la connexion
    avec `codex login status`. Si la CLI est déconnectée, exécuter `codex login --device-auth`
@@ -61,10 +64,11 @@ pi
 ## Mémo des commandes
 
 Après l’initialisation, une expérience s’enchaîne ainsi :
-`/wsp-design` (ou `/wsp-new` puis `/wsp-validate`) → `/wsp-prepare` → attendre smoke ok → `/wsp-baseline` → `/wsp-check` → `/wsp-run`.
+choisir le modèle cible → `/wsp-design` (ou `/wsp-new` puis `/wsp-validate`) → `/wsp-prepare` → attendre smoke ok → `/wsp-baseline` → `/wsp-check` → `/wsp-run`.
 
 | Étape | Commande | Rôle | Coût |
 |---|---|---|---|
+| 0 | `/wsp-model list`, `/wsp-model set qwen` | Choisir le modèle cible **avant de créer la tâche** : DeepSeek 1.5B par défaut, Qwen 0.8B avec `set qwen`. Le choix vaut pour toutes les tâches créées ensuite. Pour une seule tâche, ajouter `--model qwen` juste après le nom. La cible d’une tâche existante ne change plus | Gratuit |
 | 1 | `/wsp-design NOM objectif` ou `/wsp-new NOM` | Créer la tâche et l’activer. `/wsp-design` fait générer le plan et les exemples par le modèle connecté dans Pi, puis valide les fichiers. Avec `/wsp-new`, on écrit les exemples soi-même | Quota du modèle Pi (`/wsp-design`) |
 | 2 | Relecture | Vérifier `protocole.md`, `config.toml`, `practice.json` et `test.json` dans `~/.pi-wsp/tasks/NOM`, surtout les réponses attendues | – |
 | 3 | `/wsp-validate` | Revérifier les fichiers après une modification manuelle. Facultatif : `/wsp-prepare` refait ce contrôle | Gratuit |
@@ -79,6 +83,19 @@ Après l’initialisation, une expérience s’enchaîne ainsi :
 modification de la tâche impose un nouveau nom. Après une modification de la configuration,
 refaire `/wsp-check`. `/wsp-init NOM` revient à une tâche existante. Seules les commandes payantes
 demandent confirmation. Une seule expérience à la fois par GPU.
+
+Pendant `/wsp-design`, la barre d’état de Pi indique la phase (plan, puis lot d’exemples en cours,
+par exemple « exemples de test 21 à 30 sur 40 ») et le temps écoulé. Après `/wsp-prepare`,
+`/wsp-probe` ou `/wsp-run`, elle indique l’étape du harness en cours (download, setup, smoke…)
+et le temps écoulé, puis Pi affiche le statut des étapes à la fin. Pour suivre le journal en direct,
+utiliser dans un terminal la commande affichée par `/wsp-log`, de la forme :
+
+```bash
+~/.pi-wsp/venv/bin/python ~/.pi-wsp/harness/pipeline.py --config ~/.pi-wsp/tasks/NOM/config.toml log --follow
+```
+
+Ne pas lancer `python pipeline.py log --follow` sans `--config` : le harness utiliserait
+sa configuration Colab par défaut (chemins `/content`) et échouerait.
 
 ## Première expérience : rejouer les use cases de WSP-Harness
 

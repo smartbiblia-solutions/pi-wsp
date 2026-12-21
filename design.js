@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { startProgress } from "./progress.js";
 
 function controller(script, action, name, data, model) {
   const result = spawnSync("python3", [script, action, name, ...(model ? ["--model", model] : [])], {
@@ -36,6 +37,7 @@ async function generate(ctx, instruction, data) {
 }
 
 export async function design(ctx, script, args) {
+  let progress = null;
   try {
     if (!ctx.hasUI) throw new Error("Utiliser Pi en mode interactif.");
     const name = args.split(/\s/)[0] || await ctx.ui.input("Nom de la nouvelle tâche");
@@ -49,7 +51,8 @@ export async function design(ctx, script, args) {
     const brief = objective || await ctx.ui.input("Quel comportement mesurer ?");
     if (!brief?.trim()) return;
     if (!ctx.model || !ctx.modelRegistry?.complete) throw new Error("Sélectionner un modèle dans Pi 1.10+.");
-    ctx.ui.notify("Conception du protocole par " + ctx.model.id, "info");
+    progress = startProgress(ctx, "conception " + name);
+    progress.set("plan du protocole par " + ctx.model.id);
     const plan = await generate(ctx, `Conçois une expérience WSP pour ${target}.
 Schéma {"criterion":"objectif comportemental précis donné au chercheur sans exemples de test",
 "metric":"critère mesurable de réussite et seuil","controls":"contrôles de régression et séparation des corpus",
@@ -62,16 +65,21 @@ Si impossible, renvoie {"error":"motif"}. Rédige en français.`, brief);
       throw new Error("Plan incomplet ou hors limites (1 à 500 par champ numérique).");
     const summary = ["Modèle cible · " + target, plan.criterion, plan.metric, plan.controls,
       plan.practice + " exemples de pratique, " + plan.test + " de test, " + plan.budget + " passes"].join("\n\n");
+    progress.stop();
+    progress = null;
     if (!await ctx.ui.confirm("Générer les données avec Pi pour " + name + " ?", summary)) return;
+    progress = startProgress(ctx, "conception " + name);
     const data = {plan, practice: [], test: []};
     const used = new Set();
+    const label = {practice: "exemples de pratique", test: "exemples de test"};
     for (const split of ["practice","test"]) {
       const rows = data[split];
       while (rows.length < plan[split]) {
         const count = Math.min(10, plan[split] - rows.length);
-        ctx.ui.notify(split + " · " + (rows.length + 1) + "–" + (rows.length + count), "info");
         let accepted = false;
         for (let attempt = 0; attempt < 2 && !accepted; attempt++) {
+          progress.set(label[split] + " " + (rows.length + 1) + " à " + (rows.length + count) + " sur " + plan[split] +
+            (attempt ? " · second essai" : ""));
           let batch;
           try {
             batch = await generate(ctx, `Génère exactement count cas synthétiques différents pour le lot indiqué.
@@ -96,9 +104,15 @@ Aucun texte ou champ supplémentaire.`, {target, brief, plan, split, count, offs
         if (!accepted) throw new Error("Lot incomplet, invalide ou dupliqué après deux essais. Aucun profil créé.");
       }
     }
+    progress.set("vérification et création de la tâche");
     const result = controller(script, "design", name, data, target);
-    ctx.ui.notify(result + "\nRelire le protocole avant /wsp-prepare.", "info");
+    const duration = progress.stop();
+    progress = null;
+    ctx.ui.notify("Tâche " + name + " créée en " + duration + " : " + plan.practice + " exemples de pratique, " +
+      plan.test + " de test.\n" + result + "\nRelire le protocole, puis /wsp-prepare.", "info");
   } catch (error) {
     ctx.ui.notify(String(error), "error");
+  } finally {
+    progress?.stop();
   }
 }

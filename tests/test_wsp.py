@@ -47,7 +47,9 @@ class Controller(unittest.TestCase):
         self.cli("check", ok=False)
         self.smoke("qwen35")
         self.assertIn("check --live", self.cli("check"))
-        self.assertIn("all --detach", self.cli("run"))
+        out = self.cli("run")
+        self.assertIn("all --detach", out)
+        self.assertRegex(out, r"pipeline\.py --config \S*math\.toml log --follow")
         self.cfg.write_text(self.cfg.read_text() + "# user change")
         self.cli("init", "math")
         self.assertIn("# user change", self.cfg.read_text())
@@ -117,6 +119,17 @@ class Controller(unittest.TestCase):
         answers.write_text("\n".join(json.dumps({"strict": i < 9}) for i in range(10)))
         self.assertIn("déjà 90 %", self.cli("baseline-warn"))
         self.assertIn("peu à gagner", self.cli("baseline"))
+
+    def test_progress(self):
+        self.assertEqual(self.cli("progress").strip(), "")
+        lock = self.root / "runs/qwen35/pipeline/lock.json"
+        lock.parent.mkdir(parents=True)
+        lock.write_text(json.dumps({"pid": os.getpid(), "step": "smoke"}))
+        self.assertEqual(self.cli("progress").strip(), "smoke")
+        ended = sp.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        lock.write_text(json.dumps({"pid": ended.pid, "step": "smoke"}))
+        self.assertEqual(self.cli("progress").strip(), "")
 
     def test_start_guardrail(self):
         sys.path.insert(0, str(SCRIPT.parent))

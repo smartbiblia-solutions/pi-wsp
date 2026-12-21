@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess as sp
 import sys
@@ -17,6 +18,7 @@ BIN = HOME / "venv/bin"
 REV = "be98196fec246322dedb87738a337e7d5162dcd9"
 URL = "https://github.com/jpacifico/wsp-harness.git"
 PROFILES = {"fr": "deepseek15_fr", "math": "qwen35_math"}
+CODEX = "0.173.0"  # the version install.sh installs at REV
 BASELINE_HIGH = 0.9  # share of practice answers passed by the original model above which /wsp-check warns
 STEPS = {
     "prepare": ["download", "setup", "smoke", "--detach"],
@@ -38,6 +40,18 @@ def setup():
     for tool, package in [("git", "git"), ("npm", "npm"), ("bwrap", "bubblewrap")]:
         if not shutil.which(tool):
             raise ValueError(f"{tool} introuvable. Installer {package} sur cette instance puis relancer /wsp-setup.")
+    if not shutil.which("codex"):
+        # install.sh would try too, but silently (>/dev/null): install it here so that npm's error is visible.
+        print(f"WSP> Installation de Codex CLI {CODEX} (npm install -g)", flush=True)
+        manual = f"npm install -g @openai/codex@{CODEX}"
+        try:
+            execute("npm", "install", "-g", f"@openai/codex@{CODEX}")
+        except sp.CalledProcessError:
+            raise ValueError(f"npm n'a pas pu installer Codex (voir l'erreur ci-dessus). Exécuter {manual} "
+                             "dans un terminal de l'instance, puis relancer /wsp-setup.") from None
+        if not shutil.which("codex"):
+            raise ValueError("Codex est installé mais introuvable dans le PATH. Vérifier le dossier global de npm "
+                             "(npm prefix -g), ouvrir un nouveau terminal, puis relancer Pi et /wsp-setup.")
     print("WSP> Récupération et vérification de WSP-Harness", flush=True)
     if not SRC.exists():
         execute("git", "init", "harness")
@@ -50,9 +64,10 @@ def setup():
     print("WSP> Environnement Python isolé", flush=True)
     if not (BIN / "python").exists():
         venv.create(HOME / "venv", with_pip=True)
-    print("WSP> Installation Python (PyTorch, vLLM…) et vérification de Codex CLI", flush=True)
+    print("WSP> Installation Python (PyTorch, vLLM…), plusieurs minutes sans affichage possibles", flush=True)
     execute("bash", "install.sh", cwd=SRC)
-    print("Dans un terminal, exécuter codex login --device-auth")
+    print("Installation terminée. Dans un terminal, vérifier codex login status, "
+          "sinon exécuter codex login --device-auth. Puis /wsp-doctor.")
 
 
 def init(profile):
@@ -197,12 +212,31 @@ def pipeline(action):
         prepared.write_text(digest)
     if action == "check":
         stamp.write_text(digest)
+    if action in ("prepare", "probe", "run", "log"):
+        # The harness suggests `python pipeline.py log --follow`: without --config it falls back on Colab's /content.
+        print("\nSuivi en direct dans un terminal (Ctrl+C pour quitter) :\n  " + follow_command(cfg))
+
+
+def follow_command(cfg):
+    return " ".join(shlex.quote(str(x)) for x in (BIN / "python", SRC / "pipeline.py", "--config", cfg, "log", "--follow"))
+
+
+def progress():
+    """The step the detached harness is running for the active profile, from its lock file; empty when none."""
+    _, _, _, _, settings = active_config()
+    lock = Path(settings["paths"]["root"]).expanduser() / "pipeline" / "lock.json"
+    try:
+        held = json.loads(lock.read_text())
+        os.kill(int(held["pid"]), 0)
+        print(held["step"])
+    except (OSError, ValueError, KeyError, TypeError):
+        print("")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["model", "design", "design-check", "setup", "init", "new", "validate", "doctor",
-                                           "baseline", "baseline-warn", *STEPS])
+                                           "baseline", "baseline-warn", "progress", *STEPS])
     parser.add_argument("profile", nargs="?")
     parser.add_argument("--model")
     args = parser.parse_args()
@@ -260,6 +294,8 @@ def main():
         doctor()
     elif args.action in ("baseline", "baseline-warn"):
         baseline(warn_only=args.action == "baseline-warn")
+    elif args.action == "progress":
+        progress()
     else:
         pipeline(args.action)
 

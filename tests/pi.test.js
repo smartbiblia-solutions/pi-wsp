@@ -36,6 +36,31 @@ test("/wsp-check affiche l'avertissement du diagnostic de départ avant confirma
   assert.deepEqual(calls, [["baseline-warn"], ["baseline-warn"], ["baseline"]]);
 });
 
+import { spawn as spawnChild } from "node:child_process";
+test("prepare suit le processus détaché dans la barre d'état puis affiche le statut", async () => {
+  const child = spawnChild(process.execPath, ["-e", "setTimeout(() => {}, 600)"]);
+  const commands = {}, statuses = [], messages = [];
+  const replies = {prepare: `Started in the background (pid ${child.pid}): download setup smoke`,
+                   progress: "smoke\n", status: "smoke ✅ ok"};
+  register({
+    registerCommand: (key, c) => commands[key] = c.handler,
+    exec: async (exe, args) => ({code:0, stdout: replies[args[1]] ?? ""}),
+  }, {poll: 50});
+  const ctx = {hasUI:true, ui:{confirm:async () => true, notify:m => messages.push(m), setStatus:(_, s) => statuses.push(s)}};
+  await commands["wsp-prepare"]("", ctx);
+  await new Promise(resolve => child.once("exit", resolve));
+  for (let i = 0; i < 60 && !messages.some(m => /terminé/.test(m)); i++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(statuses.some(s => s?.includes("préparation · smoke")), statuses.join("\n"));
+  assert.equal(statuses.at(-1), undefined);
+  assert.match(messages.at(-1), /préparation terminé en \d+ s\.\nsmoke ✅ ok/);
+});
+
+import { elapsed } from "../progress.js";
+test("elapsed affiche secondes puis minutes", () => {
+  assert.equal(elapsed(42_000), "42 s");
+  assert.equal(elapsed(185_000), "3 min 05 s");
+});
+
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

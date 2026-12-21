@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { design } from "./design.js";
 import { fileURLToPath } from "node:url";
+import { alive, startProgress } from "./progress.js";
 
 const script = fileURLToPath(new URL("./wsp.py", import.meta.url));
 const actions = {
@@ -8,7 +9,7 @@ const actions = {
   model: "Cible des nouvelles tâches · list ou set MODÈLE",
   new: "Créer une tâche · NOM [--model MODÈLE]",
   validate: "Valider le profil et les fichiers de la tâche personnalisée",
-  setup: "Installer WSP-Harness et ses bibliothèques Python dans un environnement isolé, puis Codex CLI via npm global si absent",
+  setup: "Installer Codex CLI via npm global si absent, puis WSP-Harness et ses bibliothèques Python dans un environnement isolé",
   init: "Sélectionner un profil sans écraser ses réglages (fr, math ou nom)",
   doctor: "Vérifier GPU, BF16, authentification et isolation Linux",
   prepare: "Télécharger le modèle et préparer les tests GPU en arrière-plan",
@@ -25,32 +26,58 @@ const actions = {
 export function install(ctx, file) {
   return new Promise((resolve, reject) => {
     const child = spawn("python3", ["-u", file, "setup"], {stdio: ["ignore", "pipe", "pipe"]});
-    const start = Date.now();
-    let phase = "Démarrage";
+    const progress = startProgress(ctx, "installation");
+    progress.set("démarrage");
     let output = "";
-    const render = () => ctx.ui.setStatus("pi-wsp", "WSP · " + phase + " · " +
-      Math.floor((Date.now() - start) / 1000) + " s");
-    const timer = setInterval(render, 1000);
-    render();
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8");
       stream.on("data", chunk => {
         output = (output + chunk).slice(-4000);
         const steps = output.match(/^WSP> .+$/gm);
-        if (steps) phase = steps.at(-1).slice(5);
-        render();
+        if (steps) progress.set(steps.at(-1).slice(5));
       });
     }
-    child.once("error", reject);
+    child.once("error", error => { progress.stop(); reject(error); });
     child.once("close", (code, signal) => {
-      clearInterval(timer);
-      ctx.ui.setStatus("pi-wsp", undefined);
+      progress.stop();
       resolve({code, stdout: output || signal || ""});
     });
   });
 }
 
-export default function register(pi) {
+// prepare, probe and run detach the harness: follow its process (pid printed by pipeline.py) in the status bar,
+// with the running step, then show /wsp-status when it ends.
+const background = {prepare: "préparation", probe: "probe", run: "pipeline complet"};
+
+export function follow(pi, ctx, action, pid, poll = 3000) {
+  const progress = startProgress(ctx, background[action]);
+  progress.set("démarrage");
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      if (alive(pid)) {
+        const step = await pi.exec("python3", [script, "progress"]);
+        progress.set((step.stdout ?? "").trim() || "entre deux étapes");
+        return;
+      }
+      clearInterval(timer);
+      const duration = progress.stop();
+      const status = await pi.exec("python3", [script, "status"]);
+      const output = [status.stdout, status.stderr].filter(Boolean).join("\n").trim();
+      ctx.ui.notify("WSP · " + background[action] + " terminé en " + duration + ".\n" + output.slice(-4000),
+        /❌|stopped\?|failed/.test(output) ? "error" : "info");
+    } catch (err) {
+      ctx.ui.notify(String(err), "error");
+    } finally {
+      busy = false;
+    }
+  }, poll);
+  timer.unref?.();
+}
+
+export default function register(pi, {poll = 3000} = {}) {
   pi.registerCommand("wsp", {
     description: "Afficher les commandes du laboratoire",
     async handler(_, ctx) {
@@ -92,6 +119,8 @@ export default function register(pi) {
           const result = action === "setup" ? await install(ctx, script) : await pi.exec("python3", [script, action, ...params]);
           const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
           ctx.ui.notify(output.slice(-4000) || "Code de sortie " + result.code, result.code === 0 ? "info" : "error");
+          const pid = Number(output.match(/\(pid (\d+)\)/)?.[1]);
+          if (result.code === 0 && action in background && pid) follow(pi, ctx, action, pid, poll);
         } catch (err) {
           ctx.ui.notify(String(err), "error");
         }
