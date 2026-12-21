@@ -161,6 +161,83 @@ JSON dans ~/.pi-wsp/tasks/NOM avant /wsp-prepare. Vérifier les réponses de ré
 et les quasi-doublons. Les seuils décrits dans le rapport restent à interpréter sur les scores.
 Aucune exécution GPU automatique. Poursuivre comme pour une tâche personnalisée.
 
+### Exemples d’expériences
+
+Exemples à copier dans Pi, pour des tâches documentaires. Chaque nom ne sert qu’une fois :
+en choisir un autre si la tâche existe déjà. Les modèles cibles sont petits. Privilégier des
+réponses courtes et fermées, vérifiables par les contrôles du générateur.
+
+Extraction avec réponse « absente » (mesure les hallucinations) :
+
+```text
+/wsp-design isbn Extraire l'ISBN présent dans la notice, ou répondre ABSENT s'il n'y en a pas. Moitié des cas sans ISBN, avec des pièges : ISSN, numéros de téléphone, cotes. Prévoir 20 exemples de pratique, 40 de test et 12 passes.
+```
+
+Contrôle one_of. Mesure si le modèle cesse d’inventer un ISBN.
+
+```text
+/wsp-design annee Donner uniquement l'année de publication sur 4 chiffres à partir de mentions variées : "impr. 1982", "[ca 1900]", "MCMLXXXII", "DL 2015", "1998, cop. 1997". Répondre INCONNUE si aucune date. Prévoir 20 exemples de pratique, 40 de test et 12 passes.
+```
+
+Contrôle one_of. Teste la normalisation des mentions de date réelles des notices.
+
+Classification dans une liste fermée (contrôle one_of) :
+
+```text
+/wsp-design dewey Classer le document décrit (titre et résumé) dans une centaine de la Dewey : répondre uniquement par 000, 100, 200, 300, 400, 500, 600, 700, 800 ou 900. Équilibrer les dix classes. Prévoir 30 exemples de pratique, 60 de test et 15 passes.
+```
+
+```text
+/wsp-design langue Donner le code de langue ISO 639-2 du document d'après son titre et son résumé : fre, eng, ger, spa, ita ou lat. Inclure des titres courts et des titres bilingues. Prévoir 24 exemples de pratique, 48 de test et 12 passes.
+```
+
+```text
+/wsp-design role Indiquer le rôle de la personne citée dans la mention de responsabilité : auteur, traducteur, illustrateur, préfacier ou éditeur scientifique. Exemples : "trad. de l'anglais par", "ill. de", "sous la dir. de", "préf. de". Prévoir 20 exemples de pratique, 40 de test et 12 passes.
+```
+
+```text
+/wsp-design typdoc Identifier le type de document à partir de la notice : livre, périodique, thèse, carte, partition ou enregistrement sonore. Équilibrer les types. Prévoir 24 exemples de pratique, 48 de test et 12 passes.
+```
+
+Format de sortie :
+
+```text
+/wsp-design dc Extraire de la notice un objet JSON Dublin Core avec exactement les clés title, creator, date et language. Prévoir 20 exemples de pratique, 40 de test et 15 passes.
+```
+
+Contrôle json avec clés obligatoires. Mesure le respect du format, pas la justesse des valeurs.
+
+```text
+/wsp-design resume3 Résumer le résumé d'éditeur fourni en exactement 3 puces, sans introduction ni conclusion. Prévoir 16 exemples de pratique, 32 de test et 10 passes.
+```
+
+Contrôle bullets avec 3 puces.
+
+```text
+/wsp-design concis Répondre à des questions de référence en bibliothèque (horaires, prêt, PEB, accès aux ressources électroniques) en 30 mots maximum, à partir du règlement fourni dans la consigne. Prévoir 20 exemples de pratique, 40 de test et 12 passes.
+```
+
+Contrôles max_words et contains sur l’information clé : une réponse courte mais fausse échoue.
+
+Comparer les deux modèles cibles avec le même objectif :
+
+```text
+/wsp-design dewey-qwen --model qwen Classer le document décrit dans une centaine de la Dewey : répondre uniquement par 000 à 900. Équilibrer les dix classes. Prévoir 30 exemples de pratique, 60 de test et 15 passes.
+```
+
+Conseils pour écrire ses propres objectifs :
+
+- Demander de l’équilibre et des pièges (moitié de cas ABSENT, ISSN à la place d’un ISBN).
+  Sans eux, un score élevé ne prouve pas grand-chose.
+- Ajouter « inclure des contrôles de régression » pour que le test couvre aussi des cas
+  que le modèle original réussit déjà. On voit ainsi si la modification casse quelque chose.
+- Préférer one_of : la notation est fiable quand la réponse est courte et fermée
+  (code, nombre, étiquette, ABSENT). Une réponse ouverte ne se vérifie qu’approximativement avec contains.
+- La langue de la réponse et les expressions régulières existent dans le harness mais pas
+  dans /wsp-design. Pour ces tâches, écrire les JSON à la main avec /wsp-new.
+- Le modèle qui génère les exemples peut se tromper, surtout sur la Dewey et les dates :
+  vérifier les réponses attendues avant /wsp-prepare, puis consulter /wsp-baseline avant /wsp-check.
+
 ## Tâche personnalisée
 
 Après /wsp-setup, exécuter `/wsp-new cotes`. Cette commande active le profil et crée
