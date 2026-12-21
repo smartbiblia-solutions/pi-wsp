@@ -4,21 +4,22 @@ import { fileURLToPath } from "node:url";
 import { alive, startProgress } from "./progress.js";
 
 const script = fileURLToPath(new URL("./wsp.py", import.meta.url));
+// In the order of use: /wsp lists them in this order, as the README's memo.
 const actions = {
-  design: "Concevoir un protocole avec Pi · NOM OBJECTIF", 
-  model: "Cible des nouvelles tâches · list ou set MODÈLE",
-  new: "Créer une tâche · NOM [--model MODÈLE]",
-  validate: "Valider le profil et les fichiers de la tâche personnalisée",
   setup: "Installer Codex CLI via npm global si absent, puis WSP-Harness et ses bibliothèques Python dans un environnement isolé",
-  init: "Sélectionner un profil sans écraser ses réglages (fr, math ou nom)",
   doctor: "Vérifier GPU, BF16, authentification et isolation Linux",
+  model: "Cible des nouvelles tâches · list ou set MODÈLE",
+  design: "Concevoir un protocole avec Pi · NOM OBJECTIF",
+  new: "Créer une tâche · NOM [--model MODÈLE]",
+  init: "Sélectionner un profil sans écraser ses réglages (fr, math ou nom)",
+  validate: "Valider le profil et les fichiers de la tâche personnalisée",
   prepare: "Télécharger le modèle et préparer les tests GPU en arrière-plan",
-  baseline: "Afficher le score du modèle original sur les exemples de pratique (après smoke)",
-  check: "Tester le sandbox avec une session Codex facturable",
-  probe: "Mesurer le comportement en français sur GPU",
-  run: "Lancer ou reprendre le pipeline complet (GPU et quota Codex)",
   status: "Afficher les étapes du profil actif",
   log: "Afficher les 35 dernières lignes du journal",
+  baseline: "Afficher le score du modèle original sur les exemples de pratique (après smoke)",
+  probe: "Mesurer le comportement en français sur GPU",
+  check: "Tester le sandbox avec une session Codex facturable",
+  run: "Lancer ou reprendre le pipeline complet (GPU et quota Codex)",
   backup: "Sauvegarder avec le harness sur le stockage configuré",
   restore: "Restaurer la sauvegarde et modifier les fichiers de travail",
 };
@@ -64,10 +65,12 @@ export function follow(pi, ctx, action, pid, poll = 3000) {
       }
       clearInterval(timer);
       const duration = progress.stop();
-      const status = await pi.exec("python3", [script, "status"]);
-      const output = [status.stdout, status.stderr].filter(Boolean).join("\n").trim();
-      ctx.ui.notify("WSP · " + background[action] + " terminé en " + duration + ".\n" + output.slice(-4000),
-        /❌|stopped\?|failed/.test(output) ? "error" : "info");
+      // status of the steps, plus the end of the harness output and a non-zero code when the step failed
+      const end = await pi.exec("python3", [script, "finished"]);
+      const output = [end.stdout, end.stderr].filter(Boolean).join("\n").trim();
+      const failed = end.code !== 0 || /❌|stopped\?/.test(output);
+      ctx.ui.notify("WSP · " + background[action] + (failed ? " en échec après " : " terminé en ") + duration +
+        ".\n" + output.slice(-4000), failed ? "error" : "info");
     } catch (err) {
       ctx.ui.notify(String(err), "error");
     } finally {

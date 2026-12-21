@@ -37,22 +37,38 @@ test("/wsp-check affiche l'avertissement du diagnostic de départ avant confirma
 });
 
 import { spawn as spawnChild } from "node:child_process";
-test("prepare suit le processus détaché dans la barre d'état puis affiche le statut", async () => {
+async function prepareWith(finished) {
   const child = spawnChild(process.execPath, ["-e", "setTimeout(() => {}, 600)"]);
-  const commands = {}, statuses = [], messages = [];
-  const replies = {prepare: `Started in the background (pid ${child.pid}): download setup smoke`,
-                   progress: "smoke\n", status: "smoke ✅ ok"};
+  const commands = {}, statuses = [], widgets = [], messages = [], levels = [];
+  const replies = {prepare: {code:0, stdout:`Started in the background (pid ${child.pid}): download setup smoke`},
+                   progress: {code:0, stdout:"smoke\n"}, finished};
   register({
     registerCommand: (key, c) => commands[key] = c.handler,
-    exec: async (exe, args) => ({code:0, stdout: replies[args[1]] ?? ""}),
+    exec: async (exe, args) => replies[args[1]] ?? {code:0, stdout:""},
   }, {poll: 50});
-  const ctx = {hasUI:true, ui:{confirm:async () => true, notify:m => messages.push(m), setStatus:(_, s) => statuses.push(s)}};
+  const ctx = {hasUI:true, ui:{confirm:async () => true, notify:(m, level) => { messages.push(m); levels.push(level); },
+    setStatus:(_, s) => statuses.push(s), setWidget:(_, w) => widgets.push(w)}};
   await commands["wsp-prepare"]("", ctx);
   await new Promise(resolve => child.once("exit", resolve));
-  for (let i = 0; i < 60 && !messages.some(m => /terminé/.test(m)); i++) await new Promise(r => setTimeout(r, 50));
+  for (let i = 0; i < 60 && !messages.some(m => /terminé|échec/.test(m)); i++) await new Promise(r => setTimeout(r, 50));
+  return {statuses, widgets, messages, levels};
+}
+
+test("prepare suit le processus détaché au-dessus de l'éditeur puis affiche le statut", async () => {
+  const {statuses, widgets, messages, levels} = await prepareWith({code:0, stdout:"smoke ✅ ok"});
   assert.ok(statuses.some(s => s?.includes("préparation · smoke")), statuses.join("\n"));
+  assert.ok(widgets.some(w => w?.[0].includes("préparation · smoke")));
   assert.equal(statuses.at(-1), undefined);
+  assert.equal(widgets.at(-1), undefined);
   assert.match(messages.at(-1), /préparation terminé en \d+ s\.\nsmoke ✅ ok/);
+  assert.equal(levels.at(-1), "info");
+});
+
+test("prepare signale en erreur l'échec de l'étape détachée", async () => {
+  const {messages, levels} = await prepareWith({code:1, stdout:"download ✅ ok",
+    stderr:"Échec de l'étape en arrière-plan (detached.out) :\n❌ smoke: CUDA out of memory"});
+  assert.match(messages.at(-1), /préparation en échec après[\s\S]*CUDA out of memory/);
+  assert.equal(levels.at(-1), "error");
 });
 
 import { elapsed } from "../progress.js";

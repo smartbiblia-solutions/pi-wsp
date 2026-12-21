@@ -49,7 +49,7 @@ class Controller(unittest.TestCase):
         self.assertIn("check --live", self.cli("check"))
         out = self.cli("run")
         self.assertIn("all --detach", out)
-        self.assertRegex(out, r"pipeline\.py --config \S*math\.toml log --follow")
+        self.assertIn(str(self.root / "pipeline") + " log --follow", out)
         self.cfg.write_text(self.cfg.read_text() + "# user change")
         self.cli("init", "math")
         self.assertIn("# user change", self.cfg.read_text())
@@ -119,6 +119,26 @@ class Controller(unittest.TestCase):
         answers.write_text("\n".join(json.dumps({"strict": i < 9}) for i in range(10)))
         self.assertIn("déjà 90 %", self.cli("baseline-warn"))
         self.assertIn("peu à gagner", self.cli("baseline"))
+
+    def test_launcher(self):
+        # ~/.pi-wsp/pipeline passes --config: plain `python pipeline.py` would read the harness's Colab config.toml
+        self.assertEqual(self.cli("config-path").strip(), str(self.cfg))
+        launcher = self.root / "pipeline"
+        self.assertTrue(os.access(launcher, os.X_OK))
+        result = sp.run([str(launcher), "log", "--follow"], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ["log", "--follow"])  # the stub prints what follows --config CFG
+        self.assertIn(f'--config "$cfg"', launcher.read_text())
+
+    def test_finished(self):
+        self.cli("finished", ok=False)  # nothing launched yet
+        logs = self.root / "runs/qwen35/pipeline/logs"
+        logs.mkdir(parents=True)
+        (logs / "detached_20261221_100000.out").write_text("✅ smoke: ok\n")
+        self.assertIn("status", self.cli("finished"))
+        (logs / "detached_20261221_110000.out").write_text("✅ download: ok\n❌ smoke: CUDA out of memory\n")
+        self.cli("finished", ok=False)
+        self.assertIn("CUDA out of memory", self.last_error)
 
     def test_progress(self):
         self.assertEqual(self.cli("progress").strip(), "")

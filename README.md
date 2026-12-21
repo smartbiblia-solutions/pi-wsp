@@ -63,39 +63,47 @@ pi
 
 ## Mémo des commandes
 
-Après l’initialisation, une expérience s’enchaîne ainsi :
-choisir le modèle cible → `/wsp-design` (ou `/wsp-new` puis `/wsp-validate`) → `/wsp-prepare` → attendre smoke ok → `/wsp-baseline` → `/wsp-check` → `/wsp-run`.
+Toutes les commandes, dans l’ordre d’utilisation. Le parcours habituel :
+`/wsp-setup` → `/wsp-doctor` → `/wsp-model` → `/wsp-design` → `/wsp-prepare` → attendre smoke ok → `/wsp-baseline` → `/wsp-check` → `/wsp-run` → `/wsp-backup`.
 
-| Étape | Commande | Rôle | Coût |
+| # | Commande | Rôle | Coût |
 |---|---|---|---|
-| 0 | `/wsp-model list`, `/wsp-model set qwen` | Choisir le modèle cible **avant de créer la tâche** : DeepSeek 1.5B par défaut, Qwen 0.8B avec `set qwen`. Le choix vaut pour toutes les tâches créées ensuite. Pour une seule tâche, ajouter `--model qwen` juste après le nom. La cible d’une tâche existante ne change plus | Gratuit |
-| 1 | `/wsp-design NOM objectif` ou `/wsp-new NOM` | Créer la tâche et l’activer. `/wsp-design` fait générer le plan et les exemples par le modèle connecté dans Pi, puis valide les fichiers. Avec `/wsp-new`, on écrit les exemples soi-même | Quota du modèle Pi (`/wsp-design`) |
-| 2 | Relecture | Vérifier `protocole.md`, `config.toml`, `practice.json` et `test.json` dans `~/.pi-wsp/tasks/NOM`, surtout les réponses attendues | – |
-| 3 | `/wsp-validate` | Revérifier les fichiers après une modification manuelle. Facultatif : `/wsp-prepare` refait ce contrôle | Gratuit |
-| 4 | `/wsp-prepare` | En arrière-plan : télécharger le modèle, installer, lancer smoke et le diagnostic de départ. Les fichiers de la tâche sont ensuite figés | GPU |
-| 5 | `/wsp-status`, `/wsp-log` | Suivre la préparation jusqu’à smoke ok | Gratuit |
-| 6 | `/wsp-baseline` | Score du modèle original sur la pratique. S’il réussit déjà presque tout, inutile de poursuivre | Gratuit |
-| 7 | `/wsp-check` | Tester une vraie session Codex dans le sandbox. Refusé avant smoke ok | Quota Codex |
-| 8 | `/wsp-run` | En arrière-plan : modification des poids par Codex, puis comparaison du modèle original et du modèle modifié sur `test.json`. Refusé sans `/wsp-check` réussi avec la même configuration | GPU et quota Codex |
-| 9 | `/wsp-status`, `/wsp-log`, `/wsp-backup` | Suivre jusqu’à la fin, puis sauvegarder | Gratuit |
+| 1 | `/wsp` | Lister toutes les commandes dans cet ordre | Gratuit |
+| 2 | `/wsp-setup` | Une seule fois par instance : installer Codex CLI s’il est absent, puis le harness et ses bibliothèques Python (plusieurs minutes). Ensuite, dans un terminal : `codex login status`, sinon `codex login --device-auth` | Gratuit |
+| 3 | `/wsp-doctor` | Vérifier GPU, BF16, connexion Codex et sandbox Linux | Gratuit |
+| 4 | `/wsp-model list`, `/wsp-model set qwen` | Choisir le modèle cible **avant de créer la tâche** : DeepSeek 1.5B par défaut, Qwen 0.8B avec `set qwen`. Vaut pour les tâches créées ensuite. Pour une seule tâche : `--model qwen` juste après le nom. La cible d’une tâche existante ne change plus | Gratuit |
+| 5 | `/wsp-design NOM objectif` | Créer une tâche : le modèle connecté dans Pi propose un plan puis génère les exemples. La tâche est validée et devient active. Relire ensuite `protocole.md`, `config.toml` et les deux JSON dans `~/.pi-wsp/tasks/NOM` | Quota du modèle Pi |
+| 6 | `/wsp-new NOM` | *Au lieu de 5* : créer une tâche avec deux exemples, dont on écrit les JSON soi-même | Gratuit |
+| 7 | `/wsp-init NOM` | *Facultatif* : revenir à une tâche existante, ou choisir les exemples du harness `fr` ou `math` | Gratuit |
+| 8 | `/wsp-validate` | *Facultatif* : revérifier les fichiers après une modification manuelle (`/wsp-prepare` refait ce contrôle) | Gratuit |
+| 9 | `/wsp-prepare` | En arrière-plan : télécharger le modèle, installer, lancer smoke et le diagnostic de départ. Les fichiers de la tâche sont ensuite figés | GPU |
+| 10 | `/wsp-status` | Étapes du profil actif et leur état. Attendre smoke ok avant la suite | Gratuit |
+| 11 | `/wsp-log` | 35 dernières lignes du journal, et la commande de suivi en direct | Gratuit |
+| 12 | `/wsp-baseline` | Score du modèle original sur la pratique. S’il réussit déjà presque tout, inutile de poursuivre | Gratuit |
+| 13 | `/wsp-probe` | *Profil fr uniquement* : mesure préliminaire du comportement en français | GPU |
+| 14 | `/wsp-check` | Tester une vraie session Codex dans le sandbox. Refusé avant smoke ok. À refaire après toute modification de la configuration | Quota Codex |
+| 15 | `/wsp-run` | En arrière-plan : modification des poids par Codex, puis comparaison du modèle original et du modèle modifié sur `test.json`. Refusé sans `/wsp-check` réussi avec la même configuration. Reprend là où il s’est arrêté | GPU et quota Codex |
+| 16 | `/wsp-backup` | Sauvegarder les résultats (dossier local `~/.pi-wsp/backups` : le copier sur un stockage durable) | Gratuit |
+| 17 | `/wsp-restore` | Restaurer une sauvegarde dans les fichiers de travail. Refaire ensuite `/wsp-check` | Gratuit |
 
-`/wsp-design` ne lance pas `/wsp-prepare` et n’utilise pas le GPU. Après `/wsp-prepare`, toute
-modification de la tâche impose un nouveau nom. Après une modification de la configuration,
-refaire `/wsp-check`. `/wsp-init NOM` revient à une tâche existante. Seules les commandes payantes
-demandent confirmation. Une seule expérience à la fois par GPU.
+Après `/wsp-prepare`, toute modification de la tâche impose un nouveau nom. Seules les commandes
+payantes demandent confirmation. Une seule expérience à la fois par GPU.
 
-Pendant `/wsp-design`, la barre d’état de Pi indique la phase (plan, puis lot d’exemples en cours,
-par exemple « exemples de test 21 à 30 sur 40 ») et le temps écoulé. Après `/wsp-prepare`,
-`/wsp-probe` ou `/wsp-run`, elle indique l’étape du harness en cours (download, setup, smoke…)
-et le temps écoulé, puis Pi affiche le statut des étapes à la fin. Pour suivre le journal en direct,
-utiliser dans un terminal la commande affichée par `/wsp-log`, de la forme :
+Pendant les commandes longues, Pi affiche au-dessus de la zone de saisie la phase en cours et
+le temps écoulé : installation (`/wsp-setup`), plan puis lot d’exemples (`/wsp-design`, par exemple
+« exemples de test 21 à 30 sur 40 »), étape du harness (`/wsp-prepare`, `/wsp-probe`, `/wsp-run` :
+download, setup, smoke…). À la fin d’une étape en arrière-plan, Pi affiche l’état des étapes, en
+erreur avec la fin de la sortie du harness si une étape a échoué.
+
+Pour suivre le journal en direct dans un terminal de l’instance :
 
 ```bash
-~/.pi-wsp/venv/bin/python ~/.pi-wsp/harness/pipeline.py --config ~/.pi-wsp/tasks/NOM/config.toml log --follow
+~/.pi-wsp/pipeline log --follow
 ```
 
-Ne pas lancer `python pipeline.py log --follow` sans `--config` : le harness utiliserait
-sa configuration Colab par défaut (chemins `/content`) et échouerait.
+`~/.pi-wsp/pipeline` lance `pipeline.py` avec la configuration du profil actif (`~/.pi-wsp/pipeline status`
+fonctionne aussi). Ne pas lancer `python pipeline.py` directement depuis `~/.pi-wsp/harness` :
+sans `--config`, le harness lit sa configuration Colab (`config.toml`, chemins `/content`) et échoue.
 
 ## Première expérience : rejouer les use cases de WSP-Harness
 
@@ -116,7 +124,7 @@ sa configuration Colab par défaut (chemins `/content`) et échouerait.
 
 ## Suivre l’installation
 
-La barre d’état de Pi affiche l’étape en cours de `/wsp-setup` et le temps écoulé depuis le lancement. Les téléchargements de PyTorch et de vLLM peuvent rester silencieux pendant plusieurs minutes. Le compteur indique la durée, sans mesurer la progression des transferts.
+Pendant `/wsp-setup`, Pi affiche au-dessus de la zone de saisie l’étape en cours et le temps écoulé depuis le lancement. Les téléchargements de PyTorch et de vLLM peuvent rester silencieux pendant plusieurs minutes. Le compteur indique la durée, sans mesurer la progression des transferts.
 
 Si l’étape affichée ne change pas, ouvrir un autre terminal sur la même instance et vérifier les processus en cours avant de relancer la commande.
 

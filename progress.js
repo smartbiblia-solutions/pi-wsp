@@ -1,4 +1,5 @@
-// Status-bar line with the current phase and a timer, for commands that run for minutes.
+// Current phase and a timer, for commands that run for minutes. Shown above the editor (setWidget, visible)
+// and in the footer (setStatus, Pi's dim last footer line, easy to miss).
 
 export function elapsed(ms) {
   const s = Math.floor(ms / 1000);
@@ -8,8 +9,11 @@ export function elapsed(ms) {
 export function startProgress(ctx, title) {
   const start = Date.now();
   let phase = "";
-  const render = () => ctx.ui.setStatus?.("pi-wsp",
-    "WSP · " + title + (phase ? " · " + phase : "") + " · " + elapsed(Date.now() - start));
+  const render = () => {
+    const text = "WSP · " + title + (phase ? " · " + phase : "") + " · " + elapsed(Date.now() - start);
+    ctx.ui.setWidget?.("pi-wsp", ["⏳ " + text]);
+    ctx.ui.setStatus?.("pi-wsp", text);
+  };
   const timer = setInterval(render, 1000);
   timer.unref?.();
   render();
@@ -17,6 +21,7 @@ export function startProgress(ctx, title) {
     set(next) { phase = next; render(); },
     stop() {
       clearInterval(timer);
+      ctx.ui.setWidget?.("pi-wsp", undefined);
       ctx.ui.setStatus?.("pi-wsp", undefined);
       return elapsed(Date.now() - start);
     },

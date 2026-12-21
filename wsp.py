@@ -213,12 +213,39 @@ def pipeline(action):
     if action == "check":
         stamp.write_text(digest)
     if action in ("prepare", "probe", "run", "log"):
-        # The harness suggests `python pipeline.py log --follow`: without --config it falls back on Colab's /content.
-        print("\nSuivi en direct dans un terminal (Ctrl+C pour quitter) :\n  " + follow_command(cfg))
+        print("\nSuivi en direct dans un terminal (Ctrl+C pour quitter) :\n  "
+              + shlex.quote(str(LAUNCHER)) + " log --follow")
 
 
-def follow_command(cfg):
-    return " ".join(shlex.quote(str(x)) for x in (BIN / "python", SRC / "pipeline.py", "--config", cfg, "log", "--follow"))
+# The harness prints "Follow it with: python pipeline.py log --follow", but without --config pipeline.py reads the
+# harness's own config.toml (Colab: root = "/content") and fails. This launcher always passes the active profile.
+LAUNCHER = HOME / "pipeline"
+
+
+def write_launcher():
+    q = lambda p: shlex.quote(str(p))
+    text = ("#!/bin/sh\n"
+            "# Généré par pi-wsp : pipeline.py du harness avec la configuration du profil actif.\n"
+            "# Exemples : ~/.pi-wsp/pipeline status   ~/.pi-wsp/pipeline log --follow\n"
+            f"cfg=$(PI_WSP_HOME={q(HOME)} {q(sys.executable)} {q(Path(__file__).resolve())} config-path) || exit 1\n"
+            f'exec {q(BIN / "python")} {q(SRC / "pipeline.py")} --config "$cfg" "$@"\n')
+    if not LAUNCHER.is_file() or LAUNCHER.read_text() != text:
+        LAUNCHER.write_text(text)
+        LAUNCHER.chmod(0o700)
+
+
+def finished():
+    """After a detached step: the harness status, then, if the step failed, the end of its output.
+    The detached harness writes its console (✅/❌ lines, tracebacks) to <root>/pipeline/logs/detached_*.out."""
+    _, _, cfg, _, settings = active_config()
+    execute(BIN / "python", "pipeline.py", "--config", cfg, "status", cwd=SRC)
+    outs = sorted((Path(settings["paths"]["root"]).expanduser() / "pipeline" / "logs").glob("detached_*.out"))
+    if not outs:
+        raise ValueError("Aucune sortie du harness trouvée : voir /wsp-log")
+    text = outs[-1].read_text(encoding="utf-8", errors="replace")
+    if any(mark in text for mark in ("❌", "⏹", "Traceback")):
+        tail = "\n".join(text.splitlines()[-25:])
+        raise ValueError(f"Échec de l'étape en arrière-plan ({outs[-1]}) :\n{tail}")
 
 
 def progress():
@@ -236,7 +263,8 @@ def progress():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["model", "design", "design-check", "setup", "init", "new", "validate", "doctor",
-                                           "baseline", "baseline-warn", "progress", *STEPS])
+                                           "baseline", "baseline-warn", "progress", "finished", "config-path",
+                                           *STEPS])
     parser.add_argument("profile", nargs="?")
     parser.add_argument("--model")
     args = parser.parse_args()
@@ -244,6 +272,7 @@ def main():
         parser.error("--model est réservé à la création de tâches")
     os.umask(0o077)
     HOME.mkdir(parents=True, exist_ok=True)
+    write_launcher()
     if args.action == "model":
         if args.profile == "set" and args.model:
             alias = custom.resolve_model(HOME, args.model)
@@ -296,6 +325,10 @@ def main():
         baseline(warn_only=args.action == "baseline-warn")
     elif args.action == "progress":
         progress()
+    elif args.action == "finished":
+        finished()
+    elif args.action == "config-path":
+        print(active_config()[2])
     else:
         pipeline(args.action)
 
