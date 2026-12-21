@@ -18,6 +18,9 @@ La commande `/wsp` affiche les commandes disponibles dans Pi.
 
 ## Installation sur l’instance
 
+Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
+un pilote NVIDIA et un GPU avec BF16 natif. Vérifier la mémoire exigée par le profil.
+
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
 source ~/.bashrc
@@ -26,8 +29,6 @@ nvm use 24
 sudo apt update -qq && sudo apt install -y -qq bubblewrap
 ```
 
-Prévoir Git, Node.js 24 avec npm, Python 3.11+ avec venv et pip, bubblewrap,
-un pilote NVIDIA et un GPU avec BF16 natif. Vérifier la mémoire exigée par le profil.
 Installer Pi et l’extension depuis le terminal de l’instance. Si Pi est déjà installé, passer à la commande `pi --version`.
 
 ```bash
@@ -65,7 +66,8 @@ pi
    de Qwen à d’autres expériences exigent leurs fichiers si on exécute eval-refs séparément.
 2. Lancer `/wsp-prepare`, puis consulter `/wsp-status` et `/wsp-log` jusqu’à la fin de smoke.
    Avec fr, `/wsp-probe` permet une mesure préliminaire. Attendre sa fin.
-3. Exécuter `/wsp-check` pour tester une vraie session Codex. En cas d’échec
+3. Exécuter `/wsp-check` pour tester une vraie session Codex. La commande est refusée
+   tant que `/wsp-status` n’indique pas smoke réussi. En cas d’échec
    des espaces de noms Linux, vérifier le type d’instance. Préserver workspace-write.
 4. Lancer `/wsp-run` puis suivre avec `/wsp-status` et `/wsp-log`.
    Le pipeline tourne en arrière-plan et saute les étapes déjà réussies lors d'une reprise.
@@ -127,6 +129,8 @@ La commande envoie la consigne au modèle actif pour proposer un plan. Vérifier
 les contrôles, les effectifs et le budget avant de confirmer la génération. Valeurs proposées
 par défaut de 12 exemples de pratique, 24 de test et 10 passes, avec un maximum de 500 chacun.
 Les appels consomment le quota du modèle Pi (plan puis lots de dix au maximum).
+Un lot illisible, invalide ou dupliqué est généré une seconde fois, ce qui consomme
+du quota supplémentaire. Après deux échecs sur un même lot, aucun profil n’est créé.
 Le fournisseur reçoit les consignes et les exemples synthétiques. Éviter les données confidentielles.
 
 Le générateur accepte one_of, contains, max_words, bullets et json avec clés obligatoires.
@@ -161,7 +165,8 @@ et des prompts distincts dans les deux fichiers. Vérifier manuellement les quas
 
 Lancer /wsp-validate puis /wsp-prepare. Après le démarrage de la préparation, les trois
 fichiers sont figés pour ce profil. Pour modifier la tâche, utiliser un nouveau nom.
-Attendre la réussite de smoke dans /wsp-status avant /wsp-check puis /wsp-run.
+Attendre la réussite de smoke dans /wsp-status avant /wsp-check puis /wsp-run :
+les deux commandes sont refusées tant que smoke n’a pas réussi.
 Revenir à la tâche avec /wsp-init cotes. La commande /wsp-probe reste spécifique au profil fr.
 Une nouvelle métrique absente des contrôles du harness nécessite du développement Python.
 
@@ -185,6 +190,7 @@ Conserver le dossier de données ~/.pi-wsp.
 
 ## Développement
 
-`npm test` utilise Node et Python sans GPU. Le pipeline et l’interface Pi sont simulés.
+`npm test` utilise Node 24 et Python 3.11+ sans GPU. Le pipeline et l’interface Pi sont simulés.
+Les tests Python supposent Linux ou macOS. GitHub Actions les exécute sous Ubuntu à chaque push sur main et à chaque pull request.
 `python3 wsp.py --help` liste les actions du contrôleur.
 Voir aussi le [guide du harness](https://github.com/jpacifico/wsp-harness/blob/main/docs/guide.md).

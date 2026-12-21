@@ -33,6 +33,8 @@ Two layers, communicating only through subprocess calls to `python3 wsp.py <acti
 - Harness pinned to commit `REV`. `setup` refuses any other HEAD or a dirty tree. Changing the pin also means updating the README links.
 - `pipeline()` refuses configs where `astra.sandbox != "workspace-write"` or `paths.backup_hf_repo` is set.
 - Gating by SHA-256 digest: `run` requires a `<profile>.checked` stamp that matches the current config digest (written by a successful `check`, cleared by `check`/`prepare`/`restore`). For custom tasks, `tasks/<name>/.prepared` freezes the task after `prepare`, and any later change to the config or JSON is rejected; to change a task, create one under a new name.
+- `check` and `run` also require `steps.smoke.status == "ok"` in the harness's `<paths.root>/pipeline/state.json` (`smoke_ok`). `prepare` runs in the background, so `.prepared` only means it was started. Python tests simulate smoke with `Controller.smoke()`.
+- Generated items are validated twice with the same rules: per batch in `design.js` (`validItem`, so a bad batch is retried) and again in `custom.design_item`. Change both together.
 - `test.json` is listed in the researcher's `forbidden_paths` and must never be exposed to the researcher.
 - `init` never overwrites an existing `fr.toml`/`math.toml`. It only rewrites `/content/` paths under `PI_WSP_HOME/runs` when it first creates the file.
 - `os.umask(0o077)`. Only `ValueError`/`OSError`/`KeyError`/`CalledProcessError` become clean exits (`sys.exit(str(err))`), so raise one of these with a French message for user-facing errors.
